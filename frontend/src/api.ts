@@ -20,14 +20,17 @@ export type Matrix = { id: string; provider: string; map_version: string; mode: 
 export type Stop = { request_id: string; sequence: number; pickup_at: string; onboard_seconds: number }
 export type Trip = { vehicle_id: string; driver_id: string; customer_id: string; terminal_id: string; trip_number: number; arrival_at: string; dispatch_at: string; duration_seconds: number; stops: Stop[]; empty_travel_seconds: number; route_meters: number }
 export type Plan = { service_date: string; status: string; simulation: boolean | null; matrix_mode: string | null; matrix_id: string | null; matrix_source?: string | null; trips: Trip[]; unassigned: { request_id: string; reason: string }[] }
-export type Session = { authenticated: boolean; geocoder_available: boolean; road_available: boolean; demo?: boolean; route_geometry_available?: boolean; external_provider?: boolean }
+export type Session = { authenticated: boolean; geocoder_available: boolean; road_available: boolean; demo?: boolean; route_geometry_available?: boolean; external_provider?: boolean; auto_locate?: boolean }
 export type PlanningRules = { preparation_seconds: number; boarding_seconds: number; arrival_buffer_minutes: number; max_early_arrival_minutes: number; max_onboard_minutes: number; search_seconds: number; grouping?: Grouping }
 export type Grouping = 'compact' | 'spread'
 export type Preparation = { depot_id: string | null; terminal_ids: Record<string, string>; matrix_id: string | null; rules: PlanningRules; locked: boolean }
 
 const root = '/api'
 export const hostedDemo = import.meta.env.VITE_NOVARA_HOSTED_DEMO === '1'
+/** Render pilot: the full app with real rosters behind one shared access key. */
+export const pilot = import.meta.env.VITE_NOVARA_PILOT === '1'
 function message(status: number, payload?: { detail?: unknown }) {
+  if (status === 401 && pilot) return 'La clave de acceso no es válida. Pídela de nuevo a quien te compartió el enlace.'
   if (status === 401 && !hostedDemo) return 'El token no es válido. Revisa el valor de NOVARA_GEO_TOKEN en el archivo .env.'
   if (typeof payload?.detail === 'string') return payload.detail
   return 'La API devolvió un error (' + status + '). Revisa los campos e inténtalo de nuevo.'

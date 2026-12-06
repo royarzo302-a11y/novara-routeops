@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type
 import { flushSync } from 'react-dom'
 import { Activity, ArrowRight, ArrowUpRight, CalendarDays, Check, ClipboardList, CloudUpload, Download, LayoutDashboard,
   LockKeyhole, LogOut, MapPin, Navigation, Route, ScanLine, Settings2, Truck, UsersRound } from 'lucide-react'
-import { apiClient, hostedDemo, type Batch, type Customer, type Driver, type Ingestion, type Plan, type Review, type Ride, type Session, type Terminal, type Van, labels } from './api'
+import { apiClient, hostedDemo, pilot, type Api, type Batch, type Customer, type Driver, type Ingestion, type Plan, type Review, type Ride, type Session, type Terminal, type Van, labels } from './api'
 import { ImportPanel, ReviewTable } from './Manifest'
 import { FleetCards, FleetPanel, GeoPanel, PlanningPanel, Results, planMapData } from './Operations'
 import { BrandWave, Busy, Field, Notice, Panel } from './ui'
@@ -90,15 +90,25 @@ export default function App() {
         <p>Sube el Excel del día, elige cómo armar los grupos y descarga las rutas de cada van.</p>
         <ol className="login-steps"><li><span>1</span>Cargar Excel</li><li><span>2</span>Ajustar</li><li><span>3</span>Resultados</li></ol>
       </div>
-      <Panel title="Entrar" description="Pega la línea NOVARA_GEO_TOKEN de tu archivo .env." action={<LockKeyhole size={18} className="muted" />}>
+      <Panel title="Entrar" description={pilot ? 'Pega la clave de acceso que te compartieron.' : 'Pega la línea NOVARA_GEO_TOKEN de tu archivo .env.'} action={<LockKeyhole size={18} className="muted" />}>
         <form className="stack" onSubmit={connect}>
           {error && <Notice text={error} error />}
-          <Field label="Token de operador" name="token" type="password" required autoComplete="off" />
+          <Field label={pilot ? 'Clave de acceso' : 'Token de operador'} name="token" type="password" required autoComplete="off" />
           <button className="button primary big" disabled={loading}>{loading ? <Busy>Conectando…</Busy> : <>Conectar sesión <ArrowRight size={16} /></>}</button>
         </form>
       </Panel>
     </section>
   </Shell>
+}
+
+const LOCATE_CHUNK = 60
+async function locateInChunks(api: Api, ids: string[]): Promise<Record<string, Review>> {
+  let result: Record<string, Review> = {}
+  for (let start = 0; start < ids.length; start += LOCATE_CHUNK) {
+    const chunk = await api.json<Record<string, Review>>('/v5/operator/locations/prepare', 'POST', ids.slice(start, start + LOCATE_CHUNK))
+    result = { ...result, ...chunk }
+  }
+  return result
 }
 
 /** Cross-fades between steps where the View Transitions API exists; otherwise updates at once. */
@@ -264,10 +274,14 @@ function Workspace({ connection, onLogout }: { connection: Connection; onLogout:
   const updateLocation = useCallback((id: string, review: Review) => {
     setReviews(prev => ({ ...prev, [id]: review }))
   }, [])
+  const autoLocate = !!connection.session.auto_locate
   const loadLocations = useCallback(async (ids: string[]) => {
-    const updates = await Promise.all(ids.map(async id => [id, await api.json<Review>('/v4/geo/requests/' + id + '/location')] as const))
-    setReviews(prev => ({ ...prev, ...Object.fromEntries(updates) }))
-  }, [api])
+    // The pilot places each pickup itself (address, else commune centre); elsewhere a person reviews it.
+    const updates = autoLocate
+      ? await locateInChunks(api, ids)
+      : Object.fromEntries(await Promise.all(ids.map(async id => [id, await api.json<Review>('/v4/geo/requests/' + id + '/location')] as const)))
+    setReviews(prev => ({ ...prev, ...updates }))
+  }, [api, autoLocate])
   const rides = useMemo(() => selectedBatches.flatMap(id => loaded[id] ?? []), [selectedBatches, loaded])
   const daily = rides.filter(r => r.service_date === date && (!client || r.customer_id === client))
   const filteredRides = rides.filter(r => !client || r.customer_id === client)
@@ -506,7 +520,7 @@ function Workspace({ connection, onLogout }: { connection: Connection; onLogout:
       {batchPicker}
       <PreparationPanel api={api} customers={customers} terminals={terminals} vans={vans} drivers={drivers}
         rides={rides.filter(r => originalIds.has(r.batch_id))} reviews={reviews} date={date} session={connection.session}
-        onTerminals={refreshTerminals} onLocations={loadLocations} onChange={() => { invalidatePlan(); setPlanInputs(undefined) }} onReview={() => setPage('review')}
+        onTerminals={refreshTerminals} onLocations={loadLocations} onSaved={ride => void saved(ride)} onDay={day => { invalidatePlan(); setDate(day) }} onChange={() => { invalidatePlan(); setPlanInputs(undefined) }} onReview={() => setPage('review')}
         onGeo={() => setPage('geo')} onFleet={() => setPage('fleet')} onImport={() => setPage('import')}
         onCalculate={() => void runQuick(rides.filter(r => originalIds.has(r.batch_id) && r.service_date === date))}
         calculating={runningQuick} />

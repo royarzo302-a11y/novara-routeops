@@ -9,6 +9,7 @@ from uuid import uuid4
 from sqlalchemy import select
 
 from app.geo.models import LocationReview, MatrixRecord, Point
+from app.geo.pelias import PeliasProvider
 from app.geo.providers import (
     GeocodingProvider,
     NominatimProvider,
@@ -36,6 +37,8 @@ class GeoSettings:
     road: RoadMatrixProvider | None = None
     allow_simulation: bool = False
     demo_mode: bool = False
+    # Locate every pickup on its own (street address, else commune centre) before planning.
+    auto_locate: bool = False
     # Approximate coverage bounds, not commune boundaries.
     bounds: tuple[float, float, float, float] = (-34.25, -33.0, -71.8, -69.75)
 
@@ -46,7 +49,12 @@ class GeoSettings:
         external = external_road(token)
         if road and external:
             raise ValueError("Configure un solo proveedor vial: OSRM local u OpenRouteService")
-        return cls(token=token, geocoder=geocoder, road=road or external)
+        return cls(
+            token=token,
+            geocoder=geocoder or external_geocoder(token),
+            road=road or external,
+            auto_locate=os.getenv("NOVARA_GEO_AUTO_LOCATE", "") == "1",
+        )
 
     def key(self, *parts):
         data = json.dumps(parts, ensure_ascii=False, sort_keys=True).encode()
@@ -80,6 +88,18 @@ def external_road(token):
     version = os.getenv("NOVARA_GEO_MAP_VERSION", "").strip() or "openrouteservice-api"
     profile = os.getenv("NOVARA_ORS_PROFILE", "driving-car")
     return OpenRouteServiceProvider(api_key, version, profile)
+
+
+def external_geocoder(token):
+    """HeiGIT Pelias receives address and commune only, under the same consent flag as ORS."""
+    api_key = os.getenv("NOVARA_ORS_API_KEY", "").strip()
+    if not api_key or os.getenv("NOVARA_GEO_EXTERNAL_AUTHORIZED", "") != "1":
+        return None
+    if not token:
+        raise ValueError("Configure el token para habilitar el geocodificador externo")
+    return PeliasProvider(
+        api_key, os.getenv("NOVARA_GEO_MAP_VERSION", "").strip() or "heigit-pelias"
+    )
 
 
 class GeoInputError(ValueError):

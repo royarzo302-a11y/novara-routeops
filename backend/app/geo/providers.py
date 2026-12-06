@@ -278,18 +278,24 @@ class ExternalHttp:
         self.api_key = api_key.strip()
         self.opener = build_opener(NoRedirect(), HTTPSHandler(context=tls_context()))
 
+    def headers(self, **extra):
+        return {
+            "Authorization": self.api_key,
+            "Accept": "application/json, application/geo+json",
+            "User-Agent": "NovaraRouteOps/0.6",
+            **extra,
+        }
+
     def post(self, path: str, body: dict):
-        request = Request(
-            f"{self.origin}{path}",
-            data=json.dumps(body).encode(),
-            method="POST",
-            headers={
-                "Authorization": self.api_key,
-                "Content-Type": "application/json",
-                "Accept": "application/json, application/geo+json",
-                "User-Agent": "NovaraRouteOps/0.6",
-            },
-        )
+        data = json.dumps(body).encode()
+        headers = self.headers(**{"Content-Type": "application/json"})
+        return self.send(Request(f"{self.origin}{path}", data=data, method="POST", headers=headers))
+
+    def get(self, path: str, params: dict):
+        url = f"{self.origin}{path}?{urlencode(params)}"
+        return self.send(Request(url, method="GET", headers=self.headers()))
+
+    def send(self, request):
         try:
             with self.opener.open(request, timeout=15) as response:
                 data = response.read(MAX_RESPONSE_BYTES + 1)

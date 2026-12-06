@@ -125,6 +125,7 @@ def operator_session(access: GeoAccess):
         "road_available": bool(access.road),
         "route_geometry_available": hasattr(access.road, "geometry"),
         "external_provider": getattr(access.road, "external", False),
+        "auto_locate": access.auto_locate,
     }
 
 

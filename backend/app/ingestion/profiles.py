@@ -1,9 +1,19 @@
 """Header vocabulary based on structural audit, never on personal values or holdout rows."""
 
+import re
 from dataclasses import dataclass
 
 from app.ingestion.excel import normalize
 from app.models.ingestion import CustomerCode, DocumentRole
+
+# Sheets the operator builds by hand inside the day's workbook ("RUTA 1 ACERCA", "ACERCA2").
+# They repeat people already listed in the roster sheet, so they are never new requests.
+ROUTE_SHEET = re.compile(r"^(?:ruta|(?:acerca|aleja)[a-z]*\s*\d)")
+
+
+def is_route_sheet(title: str) -> bool:
+    return bool(ROUTE_SHEET.match(normalize(title)))
+
 
 COMMON = {
     "employee_code": {"codigo", "codigo trabajador", "codigo de trabajador", "codigo conductor"},
@@ -107,6 +117,8 @@ class IngestionProfile:
             return "reference_master"
         if "arrival_time" in fields or "observacion" in title:
             return "closure_reference"
+        if is_route_sheet(title):
+            return "route_reference"
         if role == DocumentRole.INTERNAL:
             if "ruta" in title.split() or any(w.startswith("ruta") for w in title.split()):
                 return "route_reference"

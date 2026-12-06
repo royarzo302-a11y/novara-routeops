@@ -15,7 +15,7 @@ from openpyxl.utils import get_column_letter
 from pydantic import TypeAdapter, ValidationError
 
 from app.ingestion.excel import json_value, normalize, parse_time
-from app.ingestion.profiles import get_profile
+from app.ingestion.profiles import get_profile, is_route_sheet
 from app.models.ingestion import (
     CellEvidence,
     CustomerCode,
@@ -322,16 +322,19 @@ def detect_original_customer(content: bytes, filename: str) -> CustomerCode:
             if sheet.sheet_state != "visible":
                 continue
             title = normalize(sheet.title)
-            if title.startswith(("base", "bd", "bbdd", "plantilla", "ruta", "reparto", "cierre")):
+            if is_route_sheet(title) or title.startswith(
+                ("base", "bd", "bbdd", "plantilla", "reparto", "cierre")
+            ):
                 continue
             for row in sheet.iter_rows(
                 max_row=min(sheet.max_row or 100, 100), max_col=100, values_only=True
             ):
                 fields = set(profile.header(row).values())
-                if not {"service_date", "work_time", "address"} <= fields or fields & {
-                    "arrival_time",
-                    "pickup_time",
-                }:
+                # The operator's working copy adds pickup times to the roster sheet itself.
+                route_columns = "arrival_time" in fields or (
+                    "pickup_time" in fields and "acercamiento" not in title
+                )
+                if not {"service_date", "work_time", "address"} <= fields or route_columns:
                     continue
                 recognition = True
                 labels = {normalize(value) for value in row if isinstance(value, str)}

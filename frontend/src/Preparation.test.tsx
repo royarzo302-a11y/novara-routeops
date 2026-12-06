@@ -22,7 +22,7 @@ function setup(locked = false) {
     vans={vans} drivers={vans.map(v => ({ vehicle_id: v.id, available: true })) as Driver[]}
     rides={[{ id: 'ride', terminal_id: 'terminal', direction: 'inbound', excluded: false, service_date: '2026-11-21', validation_status: 'valid' } as Ride]}
     reviews={{}} date="2026-11-21" session={{ authenticated: true, road_available: true, geocoder_available: false }}
-    onTerminals={vi.fn()} onLocations={vi.fn(async () => {})} onChange={vi.fn()} onReview={vi.fn()}
+    onTerminals={vi.fn()} onLocations={vi.fn(async () => {})} onSaved={vi.fn()} onDay={vi.fn()} onChange={vi.fn()} onReview={vi.fn()}
     onGeo={vi.fn()} onFleet={vi.fn()} onImport={vi.fn()} onCalculate={calculate} calculating={false} />)
   return { json, calculate }
 }

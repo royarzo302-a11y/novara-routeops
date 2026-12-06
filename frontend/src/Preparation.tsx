@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { ArrowRight, Check, LockKeyhole, MapPin, Route, Truck } from 'lucide-react'
 import type { Api, Customer, Grouping, Depot, Driver, Matrix, Preparation, Review, Ride, Session, Terminal, Van } from './api'
 import { Busy, Field, Notice, Panel } from './ui'
+import { DateConfirm } from './DateConfirm'
 
 const ruleFields = [
   ['max_onboard_minutes', 'Máximo a bordo (min)', 1, 240],
@@ -11,10 +12,10 @@ const ruleFields = [
   ['boarding_seconds', 'Embarque por pasajero (s)', 0, 600],
 ] as const
 
-export function PreparationPanel({ api, customers, terminals, vans, drivers, rides, reviews, date, session, onTerminals, onLocations, onChange, onReview, onGeo, onFleet, onImport, onCalculate, calculating }: {
+export function PreparationPanel({ api, customers, terminals, vans, drivers, rides, reviews, date, session, onTerminals, onLocations, onSaved, onDay, onChange, onReview, onGeo, onFleet, onImport, onCalculate, calculating }: {
   api: Api; customers: Customer[]; terminals: Terminal[]; vans: Van[]; drivers: Driver[]; rides: Ride[];
   reviews: Record<string, Review>; date: string; session: Session; onTerminals: () => Promise<void>;
-  onLocations: (ids: string[]) => Promise<void>;
+  onLocations: (ids: string[]) => Promise<void>; onSaved: (ride: Ride) => void; onDay: (day: string) => void;
   onChange: () => void; onReview: () => void; onGeo: () => void; onFleet: () => void; onImport: () => void;
   onCalculate: () => void; calculating: boolean
 }) {
@@ -92,9 +93,11 @@ export function PreparationPanel({ api, customers, terminals, vans, drivers, rid
   }
   const inbound = rides.filter(r => !r.excluded && r.direction === 'inbound' && r.service_date === date)
   const requestKey = inbound.map(r => r.id).sort().join(',')
+  const [locating, setLocating] = useState(false)
   useEffect(() => {
     if (!requestKey) return
-    onLocations(requestKey.split(',')).catch(e => setError(e.message))
+    setLocating(true)
+    onLocations(requestKey.split(',')).catch(e => setError(e.message)).finally(() => setLocating(false))
   }, [requestKey, onLocations])
   const pending = inbound.filter(r => r.validation_status !== 'valid').length
   const approved = inbound.filter(r => reviews[r.id]?.status === 'approved').length
@@ -105,7 +108,7 @@ export function PreparationPanel({ api, customers, terminals, vans, drivers, rid
   const checks = [
     { label: 'Terminales de llegada', detail: inbound.length ? (terminalReady ? 'Nómina con destinos georreferenciados' : 'Asigna los terminales pendientes en Solicitudes') : 'Selecciona el destino habitual de cada cliente', ready: inbound.length ? terminalReady : customers.every(c => !!config?.terminal_ids[c.id]) },
     { label: 'Tiempos de viaje', detail: session.demo ? 'Red vial de ejemplo fija · sin tráfico en vivo' : roadReady ? 'Proveedor local o matriz vial seleccionada' : 'Falta proveedor vial o matriz compatible', ready: roadReady },
-    { label: 'Recogidas', detail: inbound.length ? `${approved} de ${inbound.length} aprobadas · ${pending} solicitudes por revisar` : 'Se verifican al cargar la nómina', ready: inbound.length > 0 && approved === inbound.length && !pending },
+    { label: 'Recogidas', detail: locating ? 'Ubicando a cada pasajero en el mapa…' : inbound.length ? `${approved} de ${inbound.length} ubicadas · ${pending} solicitudes por revisar` : 'Se verifican al cargar la nómina', ready: inbound.length > 0 && approved === inbound.length && !pending },
     { label: 'Origen y flota', detail: `${crews.length} vans con conductor · ${baseReady ? 'base definida' : 'selecciona una base'}`, ready: baseReady && crews.length === 3 },
   ]
   const pointFields = <>
@@ -127,6 +130,7 @@ export function PreparationPanel({ api, customers, terminals, vans, drivers, rid
         <div><strong>{check.label}</strong><small>{check.detail}</small></div>
       </li>)}</ol>
       {error && <Notice text={error} error />}{notice && <Notice text={notice} />}
+      <DateConfirm api={api} rides={rides.filter(r => !r.excluded && r.direction === 'inbound')} onSaved={onSaved} onDay={onDay} />
       {busy && <span role="status" className="actions"><Busy>{busy}…</Busy></span>}
       {!config && !busy && <button className="button" onClick={() => void execute('Cargando preparación', load)}>Reintentar carga</button>}
     </Panel>
@@ -187,7 +191,7 @@ export function PreparationPanel({ api, customers, terminals, vans, drivers, rid
         <div className="actions">
           {!inbound.length && <button className="button" onClick={onImport}>Subir Excel <ArrowRight size={15} /></button>}
           {!config.locked && (!!pending || approved < inbound.length) && <button className="button" onClick={onGeo}>Completar recogidas</button>}
-          <button className="button primary big" disabled={!!busy || dirty || calculating || !inbound.length || !baseReady || !roadReady || !terminalReady || !!pending || crews.length !== 3}
+          <button className="button primary big" disabled={!!busy || locating || dirty || calculating || !inbound.length || !baseReady || !roadReady || !terminalReady || !!pending || crews.length !== 3}
             onClick={onCalculate}>{calculating ? <Busy>Calculando…</Busy> : <><Route size={18} />Calcular grupos</>}</button>
         </div>
       </section>

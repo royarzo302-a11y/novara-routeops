@@ -12,3 +12,27 @@ services:
     envVars:
       - key: NOVARA_DEMO_PASSWORD
         sync: false
+  # Password-protected pilot: the operator uploads real rosters. Data lives on the
+  # instance's disk and is lost on each deploy or restart (no persistent disk attached).
+  # The free plan (0.1 CPU) cannot run the planner; standard is 1 CPU.
+  - type: web
+    name: novara-routeops-piloto
+    runtime: docker
+    plan: standard
+    region: oregon
+    branch: main
+    dockerfilePath: ./Dockerfile.pilot
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeployTrigger: "off"
+    envVars:
+      # Access key shared with the operator; Render generates a random value.
+      - key: NOVARA_GEO_TOKEN
+        generateValue: true
+      - key: NOVARA_ORS_API_KEY
+        sync: false
+      - key: NOVARA_GEO_EXTERNAL_AUTHORIZED
+        value: "1"
+      # Parallel search; measured to place every passenger of a real day on 1 CPU.
+      - key: NOVARA_SOLVER_WORKERS
+        value: "4"

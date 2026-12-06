@@ -1,5 +1,6 @@
 **
 !Dockerfile
+!Dockerfile.pilot
 !uv.lock
 !pyproject.toml
 !backend/

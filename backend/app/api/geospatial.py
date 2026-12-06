@@ -16,6 +16,8 @@ from app.geo.models import (
     MatrixMetadata,
     MatrixRecord,
     Point,
+    RouteGeometry,
+    RouteGeometryInput,
 )
 from app.geo.providers import GeoProviderError, check_address
 from app.geo.service import (
@@ -27,6 +29,7 @@ from app.geo.service import (
     lookup,
 )
 from app.models.entities import DepotRow, GeoMatrixRow
+from app.optimization.travel import Location
 
 router = APIRouter(prefix="/v4/geo", tags=["geospatial"])
 bearer = HTTPBearer(auto_error=False)
@@ -120,7 +123,23 @@ def operator_session(access: GeoAccess):
         "demo": access.demo_mode,
         "geocoder_available": bool(access.geocoder),
         "road_available": bool(access.road),
+        "route_geometry_available": hasattr(access.road, "geometry"),
+        "external_provider": getattr(access.road, "external", False),
     }
+
+
+@router.post("/routes/geometry", response_model=RouteGeometry)
+def route_geometry(body: RouteGeometryInput, access: GeoAccess):
+    provider = access.road
+    if not hasattr(provider, "geometry"):
+        raise HTTPException(503, "Proveedor de geometría vial no configurado")
+    if not all(access.in_bounds(point) for point in body.points):
+        raise HTTPException(422, "Hay coordenadas fuera de la cobertura configurada")
+    try:
+        line = provider.geometry([Location(p.latitude, p.longitude) for p in body.points])
+    except GeoProviderError:
+        raise HTTPException(502, "Geometría vial no disponible") from None
+    return RouteGeometry(provider=provider.name, points=line)
 
 
 @router.get("/matrix-catalog", response_model=list[MatrixMetadata])

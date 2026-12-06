@@ -483,7 +483,8 @@ function Workspace({ connection, onLogout }: { connection: Connection; onLogout:
     {!busy && page === 'plan' && <>
       {!plan && stale && <Notice text="Cambió la configuración del plan. Recalcula para habilitar la descarga." />}
       {plan && <>{quickNotice && <Notice text={quickNotice} />}<Results plan={plan} api={api} vans={vans} drivers={drivers} rides={rides} terminals={terminals}
-        customers={customers} reviews={reviews} demo={demo} onAdjust={demo ? () => {
+        customers={customers} reviews={reviews} demo={demo}
+        routes={{ geometry: !!connection.session.route_geometry_available, basemap: !!connection.session.external_provider }} onAdjust={demo ? () => {
           if (!advanced.current) return
           advanced.current.open = true
           advanced.current.querySelector('summary')?.focus()

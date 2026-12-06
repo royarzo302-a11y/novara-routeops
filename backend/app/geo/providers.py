@@ -241,6 +241,112 @@ class OSRMProvider:
             raise GeoProviderError("Geometría vial no disponible") from None
 
 
+ORS_ORIGIN = "https://api.openrouteservice.org"
+# Free-plan cap per matrix request (e.g. 59 x 59); larger requests fail upstream.
+ORS_MAX_MATRIX_ELEMENTS = 3500
+ORS_MAX_WAYPOINTS = 50
+MAX_RESPONSE_BYTES = 4_000_000
+
+
+class ExternalHttp:
+    """HTTPS JSON client pinned to one explicitly authorized external origin."""
+
+    def __init__(self, origin: str, api_key: str):
+        parts = urlsplit(origin)
+        if parts.scheme != "https" or not parts.hostname or parts.path not in {"", "/"}:
+            raise ValueError("Configure un origen HTTPS externo válido")
+        if not api_key.strip():
+            raise ValueError("Falta la clave del proveedor externo")
+        self.origin = origin.rstrip("/")
+        self.api_key = api_key.strip()
+        self.opener = build_opener(NoRedirect())
+
+    def post(self, path: str, body: dict):
+        request = Request(
+            f"{self.origin}{path}",
+            data=json.dumps(body).encode(),
+            method="POST",
+            headers={
+                "Authorization": self.api_key,
+                "Content-Type": "application/json",
+                "Accept": "application/json, application/geo+json",
+                "User-Agent": "NovaraRouteOps/0.6",
+            },
+        )
+        try:
+            with self.opener.open(request, timeout=15) as response:
+                data = response.read(MAX_RESPONSE_BYTES + 1)
+        except (OSError, HTTPException):
+            raise GeoProviderError("El proveedor externo no respondió") from None
+        if len(data) > MAX_RESPONSE_BYTES:
+            raise GeoProviderError("Respuesta cartográfica demasiado grande")
+        try:
+            return json.loads(data)
+        except ValueError:
+            raise GeoProviderError("El proveedor externo devolvió datos ilegibles") from None
+
+
+def lon_lat(points):
+    return [[p.longitude, p.latitude] for p in points]
+
+
+def engine_version(data):
+    version = data.get("metadata", {}).get("engine", {}).get("version")
+    return version if isinstance(version, str) else None
+
+
+class OpenRouteServiceProvider:
+    """Public OpenRouteService API. Coordinates leave the machine: needs explicit consent."""
+
+    name = "openrouteservice"
+    mode: TrafficMode = "static_road"
+    external = True
+
+    def __init__(self, api_key: str, version: str, profile="driving-car", origin=ORS_ORIGIN):
+        if not re.fullmatch(r"[a-z-]{1,32}", profile):
+            raise ValueError("Perfil OpenRouteService inválido")
+        self.http = ExternalHttp(origin, api_key)
+        self.cache_scope = self.http.origin
+        self.version = version
+        self.profile = profile
+
+    def matrix(self, locations, *, departure_at=None):
+        if departure_at is not None:
+            raise GeoProviderError("OpenRouteService no acepta hora de salida")
+        if len(locations) ** 2 > ORS_MAX_MATRIX_ELEMENTS:
+            raise GeoProviderError("La matriz supera el límite de OpenRouteService")
+        data = self.http.post(
+            f"/v2/matrix/{self.profile}",
+            {"locations": lon_lat(locations), "metrics": ["duration", "distance"], "units": "m"},
+        )
+        try:
+            matrix = TravelMatrix(
+                rounded(data["durations"]),
+                rounded(data["distances"]),
+                self.name,
+                False,
+                engine_version(data),
+            )
+            matrix.validate(len(locations), allow_unreachable=True)
+            return matrix
+        except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
+            raise GeoProviderError(
+                "Matriz OpenRouteService incompleta, inválida o sin acceso a la vía"
+            ) from None
+
+    def geometry(self, points):
+        if not 2 <= len(points) <= ORS_MAX_WAYPOINTS:
+            raise GeoProviderError("La ruta excede el límite de puntos")
+        data = self.http.post(
+            f"/v2/directions/{self.profile}/geojson", {"coordinates": lon_lat(points)}
+        )
+        try:
+            coordinates = data["features"][0]["geometry"]["coordinates"]
+            return [Point(latitude=lat, longitude=lon) for lon, lat, *_ in coordinates]
+        except (IndexError, KeyError, TypeError, ValueError):
+            raise GeoProviderError("Geometría vial no disponible") from None
+
+
 def rounded(table):
     def integer(value):
         if value is None:

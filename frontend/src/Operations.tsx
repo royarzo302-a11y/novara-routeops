@@ -331,15 +331,38 @@ export function planMapData(plan: Plan, terminals: Terminal[], reviews: Record<s
     return { pins, lines }
 }
 
-export function Results({ plan, api, vans, drivers, rides, terminals, customers, reviews, demo, onAdjust }: {
+type RoadState = { source: MapLine[]; byKey: Record<string, Point[]> }
+
+/** Replaces straight connections with street geometry when a road provider is configured. */
+export function useRoadLines(api: Api, lines: MapLine[], enabled: boolean): MapLine[] {
+  const [roads, setRoads] = useState<RoadState>({ source: [], byKey: {} })
+  useEffect(() => {
+    if (!enabled || !lines.length) return
+    let active = true
+    Promise.all(lines.map(line => api.json<{ points: Point[] }>('/v4/geo/routes/geometry', 'POST', { points: line.points })
+      .then(result => [line.key, result.points] as const)
+      .catch(() => null)))
+      .then(results => {
+        if (!active) return
+        const found = results.filter((item): item is readonly [string, Point[]] => item !== null && item[1].length > 1)
+        setRoads({ source: lines, byKey: Object.fromEntries(found) })
+      })
+    return () => { active = false }
+  }, [api, lines, enabled])
+  return useMemo(() => roads.source !== lines ? lines
+    : lines.map(line => roads.byKey[line.key] ? { ...line, points: roads.byKey[line.key], road: true } : line), [lines, roads])
+}
+
+export function Results({ plan, api, vans, drivers, rides, terminals, customers, reviews, demo, routes, onAdjust }: {
   plan: Plan; api: Api; vans: Van[]; drivers: Driver[]; rides: Ride[]; terminals: Terminal[]; customers: Customer[]; reviews: Record<string, Review>
-  demo?: boolean; onAdjust?: () => void
+  demo?: boolean; routes?: { geometry: boolean; basemap: boolean }; onAdjust?: () => void
 }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [vanFilter, setVanFilter] = useState('')
   const [focused, setFocused] = useState<string>()
-  const { pins, lines } = useMemo(() => planMapData(plan, terminals, reviews, rides, vans), [plan, terminals, reviews, rides, vans])
+  const { pins, lines: straight } = useMemo(() => planMapData(plan, terminals, reviews, rides, vans), [plan, terminals, reviews, rides, vans])
+  const lines = useRoadLines(api, straight, !!routes?.geometry)
   const visiblePins = useMemo(() => vanFilter ? pins.filter(pin => !pin.vehicle || pin.vehicle === vanFilter) : pins, [pins, vanFilter])
   const vehicles = [...new Set(plan.trips.map(trip => trip.vehicle_id))]
   const assigned = new Set(plan.trips.flatMap(trip => trip.stops.map(stop => stop.request_id)))
@@ -375,7 +398,7 @@ export function Results({ plan, api, vans, drivers, rides, terminals, customers,
           onClick={() => { setVanFilter(id); setFocused(undefined) }}><span className="route-dot" style={{ background: colors[index % colors.length] }} />
           {vans.find(van => van.id === id)?.identifier || id}</button>)}
       </div>}
-      <Suspense fallback={<div className="empty">Cargando mapa…</div>}><Map demo={demo && !hostedDemo} pins={visiblePins}
+      <Suspense fallback={<div className="empty">Cargando mapa…</div>}><Map demo={demo && !hostedDemo} basemap={routes?.basemap} pins={visiblePins}
         lines={vanFilter ? lines.filter(line => line.vehicle === vanFilter) : lines} focused={focused} /></Suspense>
       </div>
       <div className="stack trip-list" aria-label="Itinerario">{demo && <h3>Itinerario</h3>}

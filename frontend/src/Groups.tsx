@@ -2,7 +2,7 @@ import type { CSSProperties } from 'react'
 import { ArrowRight } from 'lucide-react'
 import { clock, type Driver, type Plan, type Ride, type Trip, type Van } from './api'
 
-export const VAN_COLORS = ['#5b5bf6', '#10b981', '#f97316']
+export const VAN_COLORS = ['#0075c9', '#6dbb20', '#f59e0b']
 const DEFAULT_CAPACITY = 12
 
 export type GroupRow = {

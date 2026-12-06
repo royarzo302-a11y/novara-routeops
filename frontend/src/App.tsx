@@ -1,10 +1,11 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Activity, ArrowRight, ArrowUpRight, CalendarDays, Check, ClipboardList, CloudUpload, Download, LayoutDashboard,
-  LockKeyhole, LogOut, MapPin, Navigation, Route, ScanLine, Settings2, Truck, UsersRound, Waypoints } from 'lucide-react'
+  LockKeyhole, LogOut, MapPin, Navigation, Route, ScanLine, Settings2, Truck, UsersRound } from 'lucide-react'
 import { apiClient, hostedDemo, type Batch, type Customer, type Driver, type Ingestion, type Plan, type Review, type Ride, type Session, type Terminal, type Van, labels } from './api'
 import { ImportPanel, ReviewTable } from './Manifest'
 import { FleetCards, FleetPanel, GeoPanel, PlanningPanel, Results, planMapData } from './Operations'
-import { Busy, Field, Notice, Panel } from './ui'
+import { BrandWave, Busy, Field, Notice, Panel } from './ui'
+import logoWhite from './assets/novara-logo-white.png'
 import { overlappingRosters, quickPlan, rosterDates, type PlanInputs } from './quickPlan'
 import { PreparationPanel } from './Preparation'
 
@@ -82,8 +83,9 @@ export default function App() {
   </Shell>
   return <Shell page="import">
     <section className="login">
-      <div className="login-copy"><span className="eyebrow">Planificación de traslados</span>
-        <h1>De la nómina a los grupos, en tres pasos.</h1>
+      <div className="login-copy"><BrandWave /><img src={logoWhite} alt="Novara" className="login-logo" width={180} height={66} />
+        <span className="eyebrow">RouteOps · Planificación de traslados</span>
+        <h1>De la nómina a los grupos, <span className="accent">en tres pasos.</span></h1>
         <p>Sube el Excel del día, elige cómo armar los grupos y descarga las rutas de cada van.</p>
         <ol className="login-steps"><li><span>1</span>Cargar Excel</li><li><span>2</span>Ajustar</li><li><span>3</span>Resultados</li></ol>
       </div>
@@ -99,9 +101,9 @@ export default function App() {
 }
 
 function journeyTitle(page: Page, planned: boolean) {
-  if (page === 'import') return 'Sube el Excel del día'
-  if (page === 'prepare') return 'Revisa y ajusta'
-  return planned ? 'Tus grupos del día' : 'Resultados'
+  if (page === 'import') return <>Sube el Excel <span className="accent">del día</span></>
+  if (page === 'prepare') return <>Revisa y <span className="accent">ajusta</span></>
+  return planned ? <>Tus grupos <span className="accent">del día</span></> : 'Resultados'
 }
 
 function journeyHint(page: Page, planned: boolean, demo: boolean) {
@@ -144,7 +146,7 @@ function Shell({ page, go, onLogout, children, demo, done = -1 }: { page: Page; 
   const tools = sections.filter(s => !steps.includes(s.id) && (!hostedDemo || s.id !== 'geo'))
   return <div className={'shell' + (demo ? ' demo-shell' : '')}>
     <header className="appbar"><div className="appbar-inner">
-      <div className="brand"><div className="brand-icon"><Waypoints size={20} /></div><div><strong>Novara</strong><small>ROUTEOPS</small></div></div>
+      <div className="brand"><img src={logoWhite} alt="Novara" width={96} height={35} /><small>RouteOps</small></div>
       {go && <nav className="steps-nav" aria-label="Pasos de la jornada">{steps.map((id, index) => {
         const section = sections.find(s => s.id === id)!
         return <button key={id} className={(page === id ? 'selected' : '') + (index <= done && page !== id ? ' done' : '')}
@@ -391,7 +393,7 @@ function Workspace({ connection, onLogout }: { connection: Connection; onLogout:
       }
     }} onLocations={loadLocations} session={connection.session} /></>
   return <Shell page={page} go={setPage} onLogout={onLogout} demo={demo} done={doneStep}>
-    {steps.includes(page) ? <header className="journey-header">
+    {steps.includes(page) ? <header className="journey-header"><BrandWave />
       <div><span className="eyebrow">Paso {steps.indexOf(page) + 1} de 3</span>
         <h1 id="journey-heading" tabIndex={-1}>{journeyTitle(page, !!plan)}</h1><p>{journeyHint(page, !!plan, demo)}</p></div>
       {page === 'plan' && demo && <div className="actions">

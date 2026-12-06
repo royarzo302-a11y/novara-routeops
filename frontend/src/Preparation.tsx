@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { ArrowRight, Check, LockKeyhole, MapPin, Route, Truck } from 'lucide-react'
-import type { Api, Customer, Depot, Driver, Matrix, Preparation, Review, Ride, Session, Terminal, Van } from './api'
+import type { Api, Customer, Grouping, Depot, Driver, Matrix, Preparation, Review, Ride, Session, Terminal, Van } from './api'
 import { Busy, Field, Notice, Panel } from './ui'
 
 const ruleFields = [
@@ -148,6 +148,10 @@ export function PreparationPanel({ api, customers, terminals, vans, drivers, rid
             <Field label="Matriz vial guardada"><select value={config.matrix_id ?? ''} onChange={e => update({ ...config, matrix_id: e.target.value || null })}>
               <option value="">{session.road_available ? 'Generar con el proveedor configurado' : 'Seleccionar matriz vial'}</option>
               {matrices.filter(m => m.mode === 'static_road' && !m.simulation).map(m => <option key={m.id} value={m.id}>{m.provider} · {m.map_version} · {m.id.slice(0, 8)}</option>)}
+            </select></Field>
+            <Field label="Armado de grupos"><select value={config.rules.grouping ?? 'compact'} onChange={e => update({ ...config, rules: { ...config.rules, grouping: e.target.value as Grouping } })}>
+              <option value="compact">Menos viajes (grupos más grandes)</option>
+              <option value="spread">Repartir en todos los viajes disponibles (grupos más chicos)</option>
             </select></Field>
             <div className="fields">{ruleFields.map(([key, label, min, max]) => <Field key={key} label={label} type="number" min={min} max={max} step={1} required
               value={config.rules[key]} onChange={e => update({ ...config, rules: { ...config.rules, [key]: e.target.value === '' ? '' : Number(e.target.value) } } as Preparation)} />)}</div>

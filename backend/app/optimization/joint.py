@@ -25,6 +25,8 @@ from app.optimization.travel import (
 )
 
 HORIZON = 172_799
+# Worth more than the driving a feasible extra trip can add, so "spread" opens it.
+SPREAD_TRIP_BONUS = HORIZON
 
 
 @dataclass(frozen=True)
@@ -270,7 +272,8 @@ def solve_joint(
         for _ in range(min(MAX_TRIPS_PER_DRIVER, crew.driver.max_trips)):
             slot, drive_costs = add_slot(model, crew, allowed, rides, ends, matrix, options)
             slots.append(slot)
-            costs.extend([*drive_costs, slot.empty_seconds, slot.used])
+            trip_cost = -SPREAD_TRIP_BONUS if options.grouping == "spread" else 1
+            costs.extend([*drive_costs, slot.empty_seconds, trip_cost * slot.used])
             for i, visit in slot.visits.items():
                 visits[i].append(visit)
         add_sequence(model, slots, crew, origins[crew.vehicle.id], matrix, options, ends)
@@ -278,7 +281,10 @@ def solve_joint(
     for assigned in visits.values():
         model.add(sum(assigned) <= 1)
     # Every used slot fits in HORIZON, so this bound makes coverage the primary objective.
-    weight = 6 * (HORIZON + 1) + 1
+    # In spread mode the trip bonuses are added on top, so no bonus can outweigh one passenger.
+    slot_count = sum(len(slots) for _, slots in fleet_slots)
+    bonus = SPREAD_TRIP_BONUS * slot_count if options.grouping == "spread" else 0
+    weight = 6 * (HORIZON + 1) + 1 + bonus
     model.maximize(weight * sum(v for group in visits.values() for v in group) - sum(costs))
     solver = cp_model.CpSolver()
     solver.parameters.max_time_in_seconds = options.search_seconds

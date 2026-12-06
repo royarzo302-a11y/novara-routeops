@@ -51,3 +51,15 @@ test('shows fixed demo factors without edit or registration actions', async () =
   expect(screen.queryByRole('button', { name: 'Guardar factores' })).toBeNull()
   expect(screen.queryByText('Registrar un terminal o una base')).toBeNull()
 })
+
+test('saves the chosen grouping mode with the other factors', async () => {
+  const { json } = setup()
+  await screen.findByRole('button', { name: 'Guardar factores' })
+  const grouping = screen.getByLabelText('Armado de grupos') as HTMLSelectElement
+  expect(grouping.value).toBe('compact')
+  fireEvent.change(grouping, { target: { value: 'spread' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Guardar factores' }))
+  await waitFor(() => expect(json).toHaveBeenCalledWith('/v5/operator/preparation', 'PUT', expect.objectContaining({
+    rules: expect.objectContaining({ grouping: 'spread' }),
+  })))
+})

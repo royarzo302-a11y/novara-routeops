@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic import Field
 
 from app.models.ingestion import CustomerCode
@@ -11,6 +13,7 @@ class PlanningRules(Schema):
     max_early_arrival_minutes: int = Field(default=30, ge=0, le=180)
     max_onboard_minutes: int = Field(default=60, ge=1, le=240)
     search_seconds: int = Field(default=3, ge=1, le=30)
+    grouping: Literal["compact", "spread"] = "compact"
 
 
 class Preparation(Schema):

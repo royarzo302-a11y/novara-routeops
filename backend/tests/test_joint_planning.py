@@ -345,3 +345,30 @@ def test_driver_trip_limit_is_one_to_three():
     assert Driver.model_validate(base | {"max_trips": 3}).max_trips == 3
     with pytest.raises(ValueError):
         Driver.model_validate(base | {"max_trips": 4})
+
+
+def test_spread_grouping_fills_every_available_trip_slot():
+    rides = [ride(f"s{i}", "ga", "06:00") for i in range(4)]
+    crews = [crew("1"), crew("2"), crew("3", available=False)]
+    assert len(run(rides, crews).trips) == 1
+    spread = run(rides, crews, grouping="spread")
+    assert spread.status == "complete"
+    # Same entry time: each van can do one trip, so both vans go out.
+    assert {t.vehicle_id for t in spread.trips} == {"1", "2"}
+    assert sum(len(t.stops) for t in spread.trips) == 4
+
+
+def test_spread_grouping_never_drops_a_passenger_for_more_trips():
+    rides = [ride(f"c{i}", "ga", "06:00") for i in range(3)]
+    plan = run(
+        rides,
+        [crew("1", capacity=2), crew("2", available=False), crew("3", available=False)],
+        grouping="spread",
+    )
+    assert len(plan.unassigned) == 1 and len(plan.trips) == 1
+    assert len(plan.trips[0].stops) == 2
+
+
+def test_grouping_rejects_unknown_mode():
+    with pytest.raises(ValueError):
+        run([ride("x", "ga", "06:00")], grouping="random")

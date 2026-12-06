@@ -4,6 +4,7 @@ import { type Api, type Batch, type Customer, type Driver, type Matrix, type Pla
 import { Busy, Field, Notice, Panel, VanArt } from './ui'
 import type { MapPin as Pin, MapLine } from './RouteMap'
 import type { PlanInputs } from './quickPlan'
+import { availableGroups, groupRows, GroupsTable } from './Groups'
 
 const Map = lazy(() => import('./RouteMap'))
 const colors = ['#117a6e', '#4267a1', '#936145']
@@ -367,6 +368,7 @@ export function Results({ plan, api, vans, drivers, rides, terminals, customers,
   const vehicles = [...new Set(plan.trips.map(trip => trip.vehicle_id))]
   const assigned = new Set(plan.trips.flatMap(trip => trip.stops.map(stop => stop.request_id)))
   const communes = new Set(rides.filter(ride => assigned.has(ride.id) && ride.commune).map(ride => ride.commune))
+  const groups = useMemo(() => groupRows(plan, rides, vans, id => customers.find(c => c.id === id)?.name || id), [plan, rides, vans, customers])
   const dateLabel = new Intl.DateTimeFormat('es-CL', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(plan.service_date))
   async function download() {
     setBusy(true); setError('')
@@ -390,6 +392,7 @@ export function Results({ plan, api, vans, drivers, rides, terminals, customers,
         Tiempos estimados sin tráfico en vivo. <a href="https://routing.openstreetmap.de/about.html">OSRM / FOSSGIS</a>
         {' · '}<a href="https://www.openstreetmap.org/fixthemap">Corregir el mapa</a>
       </p>}
+      <GroupsTable rows={groups} available={availableGroups(drivers)} />
       <div className={demo ? 'dispatch-results-grid' : 'stack'}>
       <div className="stack">
       {!!vehicles.length && <div className="actions" aria-label="Vans en el mapa">

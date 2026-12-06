@@ -241,7 +241,8 @@ class OSRMProvider:
             raise GeoProviderError("Geometría vial no disponible") from None
 
 
-ORS_ORIGIN = "https://api.openrouteservice.org"
+# api.openrouteservice.org was retired in 2026 in favour of api.heigit.org.
+ORS_ORIGIN = "https://api.heigit.org"
 # Free-plan cap per matrix request (e.g. 59 x 59); larger requests fail upstream.
 ORS_MAX_MATRIX_ELEMENTS = 3500
 ORS_MAX_WAYPOINTS = 50
@@ -316,7 +317,7 @@ class OpenRouteServiceProvider:
         if len(locations) ** 2 > ORS_MAX_MATRIX_ELEMENTS:
             raise GeoProviderError("La matriz supera el límite de OpenRouteService")
         data = self.http.post(
-            f"/v2/matrix/{self.profile}",
+            f"/openrouteservice/v2/matrix/{self.profile}",
             {"locations": lon_lat(locations), "metrics": ["duration", "distance"], "units": "m"},
         )
         try:
@@ -338,7 +339,8 @@ class OpenRouteServiceProvider:
         if not 2 <= len(points) <= ORS_MAX_WAYPOINTS:
             raise GeoProviderError("La ruta excede el límite de puntos")
         data = self.http.post(
-            f"/v2/directions/{self.profile}/geojson", {"coordinates": lon_lat(points)}
+            f"/openrouteservice/v2/directions/{self.profile}/geojson",
+            {"coordinates": lon_lat(points)},
         )
         try:
             coordinates = data["features"][0]["geometry"]["coordinates"]

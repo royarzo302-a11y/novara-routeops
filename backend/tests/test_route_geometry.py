@@ -45,7 +45,7 @@ def test_ors_matrix_posts_lon_lat_and_rounds_up(monkeypatch):
     points = [Location(-33.4, -70.6), Location(-33.42, -70.63), Location(-33.43, -70.65)]
 
     def respond(path, body):
-        assert path == "/v2/matrix/driving-car"
+        assert path == "/openrouteservice/v2/matrix/driving-car"
         assert body["locations"][0] == [-70.6, -33.4]
         assert body["metrics"] == ["duration", "distance"] and body["units"] == "m"
         return {
@@ -83,7 +83,7 @@ def test_ors_geometry_reads_geojson_coordinate_order(monkeypatch):
     provider = ors()
 
     def respond(path, body):
-        assert path == "/v2/directions/driving-car/geojson"
+        assert path == "/openrouteservice/v2/directions/driving-car/geojson"
         assert body["coordinates"] == [[-70.6, -33.4], [-70.61, -33.41]]
         coordinates = [[-70.6, -33.4], [-70.605, -33.405], [-70.61, -33.41]]
         return {"features": [{"geometry": {"coordinates": coordinates}}]}
@@ -102,7 +102,7 @@ def test_ors_geometry_rejects_missing_route(monkeypatch):
 
 @pytest.mark.parametrize(
     ("key", "origin"),
-    [("", "https://api.openrouteservice.org"), ("k", "http://api.openrouteservice.org")],
+    [("", "https://api.heigit.org"), ("k", "http://api.heigit.org")],
 )
 def test_ors_requires_key_and_https(key, origin):
     with pytest.raises(ValueError):

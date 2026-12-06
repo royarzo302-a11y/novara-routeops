@@ -4,9 +4,10 @@ import { useEffect, useRef, useState } from 'react'
 import type { Point } from './api'
 import 'leaflet/dist/leaflet.css'
 
-export const colors = ['#117a6e', '#4267a1', '#936145']
+export const colors = ['#0075c9', '#6dbb20', '#f59e0b']
 export type MapPin = Point & { key: string; label: string; detail?: string; number?: number; color?: string; terminal?: boolean; vehicle?: string }
-export type MapLine = { key: string; points: Point[]; color: string; vehicle: string }
+export type MapLine = { key: string; points: Point[]; color: string; vehicle: string; road?: boolean }
+const DRAW_MS = 1800
 const position = (p: Point): [number, number] => [p.latitude, p.longitude]
 
 class CheckedTileLayer extends TileLayer {
@@ -50,7 +51,7 @@ function SantiagoBasemap({ reportError }: { reportError: (failed: boolean) => vo
   const map = useMap()
   useEffect(() => {
     const layer = new CheckedTileLayer(import.meta.env.VITE_NOVARA_DEMO_TILE_URL ||
-      'https://tiles.stadiamaps.com/tiles/osm_bright/{z}/{x}/{y}.png', {
+      'https://tiles.stadiamaps.com/tiles/alidade_smooth_dark/{z}/{x}/{y}.png', {
       maxZoom: 20,
       attribution: '© <a href="https://stadiamaps.com/attribution/">Stadia Maps</a> © <a href="https://openmaptiles.org/">OpenMapTiles</a> © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
     })
@@ -84,16 +85,46 @@ function NumberedPin({ pin, focused }: { pin: MapPin; focused: boolean }) {
     })}><Popup><strong>{pin.label}</strong>{pin.detail && <div>{pin.detail}</div>}</Popup></Marker>
 }
 
-export default function RouteMap({ pins, lines = [], onPick, demo = false, focused }: {
-  pins: MapPin[]; lines?: MapLine[]; onPick?: (point: Point) => void; demo?: boolean; focused?: string
+function prefersReducedMotion() {
+  return typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+}
+
+/** Draws the line progressively, as if the van were driving it. */
+function AnimatedLine({ line }: { line: MapLine }) {
+  const total = line.points.length
+  const [count, setCount] = useState(() => prefersReducedMotion() ? total : Math.min(2, total))
+  useEffect(() => {
+    if (prefersReducedMotion()) { setCount(total); return }
+    let frame = 0
+    const start = performance.now()
+    const step = (now: number) => {
+      const progress = Math.min(1, (now - start) / DRAW_MS)
+      setCount(Math.max(2, Math.ceil(progress * total)))
+      if (progress < 1) frame = requestAnimationFrame(step)
+    }
+    frame = requestAnimationFrame(step)
+    return () => cancelAnimationFrame(frame)
+  }, [line.points, total])
+  return <Polyline positions={line.points.slice(0, count).map(position)}
+    pathOptions={{ color: line.color, dashArray: line.road ? undefined : '6 8', opacity: 0.85, weight: line.road ? 4 : 3 }} />
+}
+
+function caption(lines: MapLine[], demo: boolean) {
+  if (lines.some(line => line.road)) return 'Rutas por calles · OpenRouteService'
+  if (lines.length) return 'Conexiones ilustrativas · Sin geometría vial'
+  return demo ? 'Santiago de Chile' : 'Mapa local · Sin cartografía externa'
+}
+
+export default function RouteMap({ pins, lines = [], onPick, demo = false, basemap = false, focused }: {
+  pins: MapPin[]; lines?: MapLine[]; onPick?: (point: Point) => void; demo?: boolean; basemap?: boolean; focused?: string
 }) {
+  const showBasemap = demo || basemap
   const [tileError, setTileError] = useState(false)
   return <div className="map-view" role="region" aria-label="Mapa local de recorridos">
-    <MapContainer center={[-33.4489, -70.6693]} zoom={12} scrollWheelZoom={false} attributionControl={demo}>
-      {demo && <SantiagoBasemap reportError={setTileError} />}
+    <MapContainer center={[-33.4489, -70.6693]} zoom={12} scrollWheelZoom={false} attributionControl={showBasemap}>
+      {showBasemap && <SantiagoBasemap reportError={setTileError} />}
       <View pins={pins} onPick={onPick} />
-      {lines.map(line => <Polyline key={line.key} positions={line.points.map(position)}
-        pathOptions={{ color: line.color, dashArray: '6 8', opacity: 0.85, weight: 3 }} />)}
+      {lines.map(line => <AnimatedLine key={line.key + (line.road ? ':road' : '')} line={line} />)}
       {pins.map(pin => {
         const detail = <Popup><strong>{pin.label}</strong>{pin.detail && <div>{pin.detail}</div>}</Popup>
         return pin.number === undefined && !pin.terminal
@@ -102,7 +133,7 @@ export default function RouteMap({ pins, lines = [], onPick, demo = false, focus
           : <NumberedPin key={pin.key} pin={pin} focused={focused === pin.key} />
       })}
     </MapContainer>
-    <span className="map-caption">{lines.length ? 'Conexiones ilustrativas · Sin geometría vial' : demo ? 'Santiago de Chile' : 'Mapa local · Sin cartografía externa'}
-      {demo && tileError && ' · Fondo cartográfico no disponible'}</span>
+    <span className="map-caption">{caption(lines, demo)}
+      {showBasemap && tileError && ' · Fondo cartográfico no disponible'}</span>
   </div>
 }

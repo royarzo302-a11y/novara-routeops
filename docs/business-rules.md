@@ -10,7 +10,8 @@ Estas reglas se toman del encargo; no equivalen a una validación operativa pres
 - Los ingresos habituales son 04:00, 05:00, 05:30 y 06:00.
 - Las capacidades y disponibilidades deben respetarse; un conductor no puede realizar viajes simultáneos.
 - No se deben inventar direcciones, horarios ni presentar una simulación como tráfico real.
-- El máximo de hasta dos viajes requiere reglas adicionales confirmadas.
+- El planificador conjunto permite hasta **tres viajes por van y conductor** (`max_trips` de 1 a 3), siguiendo las rutas manuales de referencia, donde una van hace 3 viajes en la mitad de las jornadas revisadas.
+- **Armado de grupos** (`grouping`): `compact` (por defecto) usa la menor cantidad de viajes; `spread` abre todos los viajes que la flota permite (vans × viajes habilitados) para formar grupos más chicos. Nunca deja un pasajero sin asignar para abrir un viaje más. En la comparación con las rutas manuales, `compact` coincidió más (75% de parejas frente a 52-56% repartiendo).
 
 ## Hipótesis configurables implementadas
 

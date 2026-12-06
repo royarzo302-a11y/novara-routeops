@@ -9,9 +9,11 @@ from uuid import uuid4
 from sqlalchemy import select
 
 from app.geo.models import LocationReview, MatrixRecord, Point
+from app.geo.pelias import PeliasProvider
 from app.geo.providers import (
     GeocodingProvider,
     NominatimProvider,
+    OpenRouteServiceProvider,
     OSRMProvider,
     RoadMatrixProvider,
     check_address,
@@ -35,27 +37,23 @@ class GeoSettings:
     road: RoadMatrixProvider | None = None
     allow_simulation: bool = False
     demo_mode: bool = False
+    # Locate every pickup on its own (street address, else commune centre) before planning.
+    auto_locate: bool = False
     # Approximate coverage bounds, not commune boundaries.
     bounds: tuple[float, float, float, float] = (-34.25, -33.0, -71.8, -69.75)
 
     @classmethod
     def from_env(cls):
         token = os.getenv("NOVARA_GEO_TOKEN", "")
-        if os.getenv("NOVARA_GEO_LOCAL_AUTHORIZED", "") != "1":
-            return cls(token=token)
-        nominatim = os.getenv("NOVARA_NOMINATIM_URL")
-        osrm = os.getenv("NOVARA_OSRM_URL")
-        version = os.getenv("NOVARA_GEO_MAP_VERSION", "").strip()
-        if (nominatim or osrm) and (not version or not token):
-            raise ValueError(
-                "Configure token y versión de mapas para habilitar proveedores locales"
-            )
+        geocoder, road = local_providers(token)
+        external = external_road(token)
+        if road and external:
+            raise ValueError("Configure un solo proveedor vial: OSRM local u OpenRouteService")
         return cls(
             token=token,
-            geocoder=NominatimProvider(nominatim, version) if nominatim else None,
-            road=OSRMProvider(osrm, version, os.getenv("NOVARA_OSRM_PROFILE", "driving"))
-            if osrm
-            else None,
+            geocoder=geocoder or external_geocoder(token),
+            road=road or external,
+            auto_locate=os.getenv("NOVARA_GEO_AUTO_LOCATE", "") == "1",
         )
 
     def key(self, *parts):
@@ -65,6 +63,43 @@ class GeoSettings:
     def in_bounds(self, point):
         a, b, c, d = self.bounds
         return a <= point.latitude <= b and c <= point.longitude <= d
+
+
+def local_providers(token):
+    if os.getenv("NOVARA_GEO_LOCAL_AUTHORIZED", "") != "1":
+        return None, None
+    nominatim = os.getenv("NOVARA_NOMINATIM_URL")
+    osrm = os.getenv("NOVARA_OSRM_URL")
+    version = os.getenv("NOVARA_GEO_MAP_VERSION", "").strip()
+    if (nominatim or osrm) and (not version or not token):
+        raise ValueError("Configure token y versión de mapas para habilitar proveedores locales")
+    geocoder = NominatimProvider(nominatim, version) if nominatim else None
+    profile = os.getenv("NOVARA_OSRM_PROFILE", "driving")
+    return geocoder, OSRMProvider(osrm, version, profile) if osrm else None
+
+
+def external_road(token):
+    """OpenRouteService sends coordinates off the machine, so it needs its own consent flag."""
+    api_key = os.getenv("NOVARA_ORS_API_KEY", "").strip()
+    if not api_key or os.getenv("NOVARA_GEO_EXTERNAL_AUTHORIZED", "") != "1":
+        return None
+    if not token:
+        raise ValueError("Configure el token para habilitar OpenRouteService")
+    version = os.getenv("NOVARA_GEO_MAP_VERSION", "").strip() or "openrouteservice-api"
+    profile = os.getenv("NOVARA_ORS_PROFILE", "driving-car")
+    return OpenRouteServiceProvider(api_key, version, profile)
+
+
+def external_geocoder(token):
+    """HeiGIT Pelias receives address and commune only, under the same consent flag as ORS."""
+    api_key = os.getenv("NOVARA_ORS_API_KEY", "").strip()
+    if not api_key or os.getenv("NOVARA_GEO_EXTERNAL_AUTHORIZED", "") != "1":
+        return None
+    if not token:
+        raise ValueError("Configure el token para habilitar el geocodificador externo")
+    return PeliasProvider(
+        api_key, os.getenv("NOVARA_GEO_MAP_VERSION", "").strip() or "heigit-pelias"
+    )
 
 
 class GeoInputError(ValueError):

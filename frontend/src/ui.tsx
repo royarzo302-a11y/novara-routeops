@@ -37,3 +37,14 @@ export function VanArt() {
     <circle cx="49" cy="51" r="3" fill="#c2d8d4"/><circle cx="132" cy="51" r="3" fill="#c2d8d4"/>
   </svg>
 }
+
+/** The green swoosh from the Novara logo, used as a decorative brand accent. */
+export function BrandWave({ className = 'brand-wave' }: { className?: string }) {
+  return <svg className={className} viewBox="0 0 1200 120" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M0 78C180 18 330 10 520 52s340 70 520 28c70-16 120-34 160-50v90H0Z" fill="url(#novara-wave-fill)" />
+    <path d="M0 78C180 18 330 10 520 52s340 70 520 28c70-16 120-34 160-50" fill="none" stroke="#6dbb20" strokeWidth="5" strokeLinecap="round" />
+    <defs><linearGradient id="novara-wave-fill" x1="0" x2="0" y1="0" y2="1">
+      <stop offset="0" stopColor="#6dbb20" stopOpacity=".28" /><stop offset="1" stopColor="#6dbb20" stopOpacity="0" />
+    </linearGradient></defs>
+  </svg>
+}

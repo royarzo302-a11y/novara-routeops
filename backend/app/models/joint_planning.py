@@ -5,7 +5,7 @@ from pydantic import Field, StrictInt, model_validator
 
 from app.models.ingestion import CustomerCode
 from app.models.preparation import PlanningRules
-from app.models.schemas import Latitude, Longitude, Schema, Text
+from app.models.schemas import MAX_TRIPS_PER_DRIVER, Latitude, Longitude, Schema, Text
 
 
 class VerifiedPoint(Schema):
@@ -50,6 +50,8 @@ class JointPlanInput(Schema):
     max_early_arrival_minutes: int = Field(default=30, ge=0, le=180)
     max_onboard_minutes: int = Field(default=60, ge=1, le=240)
     search_seconds: int = Field(default=5, ge=1, le=30)
+    # compact: fewest trips. spread: open every trip the fleet allows, so groups stay small.
+    grouping: Literal["compact", "spread"] = "compact"
 
     @model_validator(mode="after")
     def unique_ids(self):
@@ -93,7 +95,7 @@ class JointStop(Schema):
 class JointTrip(Schema):
     vehicle_id: str
     driver_id: str
-    trip_number: Literal[1, 2]
+    trip_number: int = Field(ge=1, le=MAX_TRIPS_PER_DRIVER)
     customer_id: CustomerCode
     terminal_id: str
     dispatch_at: datetime

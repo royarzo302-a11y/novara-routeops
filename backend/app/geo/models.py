@@ -76,6 +76,15 @@ class MatrixInput(Schema):
         return self
 
 
+class RouteGeometryInput(Schema):
+    points: list[Point] = Field(min_length=2, max_length=50)
+
+
+class RouteGeometry(Schema):
+    provider: str
+    points: list[Point]
+
+
 class MatrixMetadata(Schema):
     id: str
     provider: str

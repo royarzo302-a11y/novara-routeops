@@ -81,3 +81,7 @@ En una sesión nueva, descarga `demo-gran-america.xlsx` y `demo-lo-blanco.xlsx`.
 - En macOS, con un worker, una ejecución midió 1,46 s hasta el primer `/health`, 137,7 MiB de RSS máximo muestreado durante la prueba y 3,13 s desde el clic de cálculo hasta la respuesta, incluyendo la preparación de la matriz.
 - Docker Desktop falló antes de construir la imagen porque su archivo interno `meta.db` estaba en modo de solo lectura. El Mac informaba 3,0 GiB libres y 99 % de uso. No hay resultado de build Docker, arranque ni métricas en Linux. No se borraron datos de Docker.
 - La rama local se llama `main` y todavía no tiene commits ni remoto. `data/real/` y los archivos de entorno están ignorados. La comprobación por patrones no encontró firmas de credenciales en los archivos candidatos. No se publicó el repositorio ni se desplegó en Render.
+
+## Piloto con nóminas reales
+
+El piloto con datos reales se despliega en Google Cloud Run: ver [deployment-cloudrun.md](deployment-cloudrun.md).

@@ -55,3 +55,6 @@ frontend/coverage/
 /docs/private/
 /docs/aws-support-draft.txt
 /evals/runs/
+
+# Local pilot access key
+.pilot-key

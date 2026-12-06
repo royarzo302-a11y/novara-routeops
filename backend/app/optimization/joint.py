@@ -1,5 +1,6 @@
 """Joint inbound planning with two ordered slots per physical van."""
 
+import os
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -16,7 +17,8 @@ from app.models.joint_planning import (
     JointTrip,
     UnassignedRequest,
 )
-from app.models.schemas import Driver, ValidationStatus, Vehicle
+from app.models.schemas import MAX_TRIPS_PER_DRIVER, Driver, ValidationStatus, Vehicle
+from app.optimization.phased import solve_phased
 from app.optimization.travel import (
     Location,
     SubmittedMatrixProvider,
@@ -25,6 +27,17 @@ from app.optimization.travel import (
 )
 
 HORIZON = 172_799
+MAX_SOLVER_WORKERS = 8
+
+
+def solver_workers() -> int:
+    """CP-SAT workers; one by default so a small server stays responsive."""
+    raw = os.getenv("NOVARA_SOLVER_WORKERS", "1")
+    return min(MAX_SOLVER_WORKERS, max(1, int(raw))) if raw.isdecimal() else 1
+
+
+# Worth more than the driving a feasible extra trip can add, so "spread" opens it.
+SPREAD_TRIP_BONUS = HORIZON
 
 
 @dataclass(frozen=True)
@@ -156,8 +169,7 @@ def add_sequence(model, slots, crew, origin, matrix, options, ends):
         ],
     ).only_enforce_if(first.used)
     model.add(first.start - first.empty_seconds >= available_from).only_enforce_if(first.used)
-    if len(slots) == 2:
-        second = slots[1]
+    for first, second in zip(slots, slots[1:], strict=False):
         model.add_implication(second.used, first.used)
         model.add_allowed_assignments(
             [first.terminal, second.first, second.empty_seconds],
@@ -268,10 +280,11 @@ def solve_joint(
     for crew in crews:
         allowed = [i for i, r in rides.items() if compatible(crew, r)]
         slots = []
-        for _ in range(min(2, crew.driver.max_trips)):
+        for _ in range(min(MAX_TRIPS_PER_DRIVER, crew.driver.max_trips)):
             slot, drive_costs = add_slot(model, crew, allowed, rides, ends, matrix, options)
             slots.append(slot)
-            costs.extend([*drive_costs, slot.empty_seconds, slot.used])
+            trip_cost = -SPREAD_TRIP_BONUS if options.grouping == "spread" else 1
+            costs.extend([*drive_costs, slot.empty_seconds, trip_cost * slot.used])
             for i, visit in slot.visits.items():
                 visits[i].append(visit)
         add_sequence(model, slots, crew, origins[crew.vehicle.id], matrix, options, ends)
@@ -279,12 +292,15 @@ def solve_joint(
     for assigned in visits.values():
         model.add(sum(assigned) <= 1)
     # Every used slot fits in HORIZON, so this bound makes coverage the primary objective.
-    weight = 6 * (HORIZON + 1) + 1
-    model.maximize(weight * sum(v for group in visits.values() for v in group) - sum(costs))
-    solver = cp_model.CpSolver()
-    solver.parameters.max_time_in_seconds = options.search_seconds
-    solver.parameters.num_search_workers = 1
-    status = solver.solve(model)
+    # In spread mode the trip bonuses are added on top, so no bonus can outweigh one passenger.
+    slot_count = sum(len(slots) for _, slots in fleet_slots)
+    bonus = SPREAD_TRIP_BONUS * slot_count if options.grouping == "spread" else 0
+    weight = 6 * (HORIZON + 1) + 1 + bonus
+    coverage = sum(v for group in visits.values() for v in group)
+    objective = weight * coverage - sum(costs)
+    solver, status = solve_phased(
+        model, coverage, objective, options.search_seconds, solver_workers()
+    )
     if status == cp_model.MODEL_INVALID:
         raise RuntimeError("Modelo de planificación inválido")
     trips, assigned = [], set()

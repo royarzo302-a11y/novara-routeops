@@ -4,9 +4,10 @@ import { type Api, type Batch, type Customer, type Driver, type Matrix, type Pla
 import { Busy, Field, Notice, Panel, VanArt } from './ui'
 import type { MapPin as Pin, MapLine } from './RouteMap'
 import type { PlanInputs } from './quickPlan'
+import { availableGroups, groupRows, GroupsTable, VAN_COLORS } from './Groups'
 
 const Map = lazy(() => import('./RouteMap'))
-const colors = ['#117a6e', '#4267a1', '#936145']
+const colors = VAN_COLORS
 type Origin = Point & { source: string }
 const number = (value: FormDataEntryValue | null) => Number(String(value))
 const idLabel = (id: string) => id.slice(0, 8)
@@ -148,13 +149,13 @@ export function FleetPanel({ vans, drivers, api, onChange }: { vans: Van[]; driv
       </select></Field>
       <Field label="Disponible desde" name="available_from" type="time" required defaultValue={driver?.available_from.slice(0, 5) ?? '00:00'} />
       <Field label="Disponible hasta" name="available_until" type="time" required defaultValue={driver?.available_until.slice(0, 5) ?? '08:00'} />
-      <Field label="Viajes habilitados"><select name="max_trips" defaultValue={driver?.max_trips ?? 2}><option value="1">1 viaje</option><option value="2">2 viajes</option></select></Field>
+      <Field label="Viajes habilitados"><select name="max_trips" defaultValue={driver?.max_trips ?? 2}><option value="1">1 viaje</option><option value="2">2 viajes</option><option value="3">3 viajes</option></select></Field>
       <label className="check"><input name="available" type="checkbox" defaultChecked={driver?.available ?? true} />Conductor disponible</label>
       <button className="button primary" disabled={busy}>{driver ? 'Actualizar conductor' : 'Registrar conductor'}</button>
     </form>
   }
   return <div className="stack">
-    <Panel title="Flota compartida" description="La planificación combina tres vans y permite hasta dos viajes por vehículo.">
+    <Panel title="Flota compartida" description="La planificación combina tres vans y permite hasta tres viajes por vehículo.">
       <FleetCards vans={vans} drivers={drivers} />
       {error && <Notice text={error} error />}{message && <Notice text={message} />}
     </Panel>
@@ -331,19 +332,63 @@ export function planMapData(plan: Plan, terminals: Terminal[], reviews: Record<s
     return { pins, lines }
 }
 
-export function Results({ plan, api, vans, drivers, rides, terminals, customers, reviews, demo, onAdjust }: {
+type RoadState = { source: MapLine[]; byKey: Record<string, Point[]> }
+
+/** Replaces straight connections with street geometry when a road provider is configured. */
+export function useRoadLines(api: Api, lines: MapLine[], enabled: boolean): MapLine[] {
+  const [roads, setRoads] = useState<RoadState>({ source: [], byKey: {} })
+  useEffect(() => {
+    if (!enabled || !lines.length) return
+    let active = true
+    Promise.all(lines.map(line => api.json<{ points: Point[] }>('/v4/geo/routes/geometry', 'POST', { points: line.points })
+      .then(result => [line.key, result.points] as const)
+      .catch(() => null)))
+      .then(results => {
+        if (!active) return
+        const found = results.filter((item): item is readonly [string, Point[]] => item !== null && item[1].length > 1)
+        setRoads({ source: lines, byKey: Object.fromEntries(found) })
+      })
+    return () => { active = false }
+  }, [api, lines, enabled])
+  return useMemo(() => roads.source !== lines ? lines
+    : lines.map(line => roads.byKey[line.key] ? { ...line, points: roads.byKey[line.key], road: true } : line), [lines, roads])
+}
+
+const COUNT_MS = 900
+
+/** Counts up to a KPI value once, easing out; shows the final value at once for reduced motion. */
+function CountUp({ value }: { value: number }) {
+  const [shown, setShown] = useState(0)
+  useEffect(() => {
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || value <= 0) { setShown(value); return }
+    let frame = 0
+    const start = performance.now()
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - start) / COUNT_MS)
+      setShown(Math.round(value * (1 - Math.pow(1 - t, 3))))
+      if (t < 1) frame = requestAnimationFrame(tick)
+    }
+    frame = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(frame)
+  }, [value])
+  return <strong>{shown}</strong>
+}
+
+export function Results({ plan, api, vans, drivers, rides, terminals, customers, reviews, demo, routes, onAdjust }: {
   plan: Plan; api: Api; vans: Van[]; drivers: Driver[]; rides: Ride[]; terminals: Terminal[]; customers: Customer[]; reviews: Record<string, Review>
-  demo?: boolean; onAdjust?: () => void
+  demo?: boolean; routes?: { geometry: boolean; basemap: boolean }; onAdjust?: () => void
 }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [vanFilter, setVanFilter] = useState('')
   const [focused, setFocused] = useState<string>()
-  const { pins, lines } = useMemo(() => planMapData(plan, terminals, reviews, rides, vans), [plan, terminals, reviews, rides, vans])
+  const { pins, lines: straight } = useMemo(() => planMapData(plan, terminals, reviews, rides, vans), [plan, terminals, reviews, rides, vans])
+  const lines = useRoadLines(api, straight, !!routes?.geometry)
   const visiblePins = useMemo(() => vanFilter ? pins.filter(pin => !pin.vehicle || pin.vehicle === vanFilter) : pins, [pins, vanFilter])
   const vehicles = [...new Set(plan.trips.map(trip => trip.vehicle_id))]
   const assigned = new Set(plan.trips.flatMap(trip => trip.stops.map(stop => stop.request_id)))
   const communes = new Set(rides.filter(ride => assigned.has(ride.id) && ride.commune).map(ride => ride.commune))
+  const groups = useMemo(() => groupRows(plan, rides, vans, id => customers.find(c => c.id === id)?.name || id), [plan, rides, vans, customers])
   const dateLabel = new Intl.DateTimeFormat('es-CL', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(plan.service_date))
   async function download() {
     setBusy(true); setError('')
@@ -351,23 +396,25 @@ export function Results({ plan, api, vans, drivers, rides, terminals, customers,
     finally { setBusy(false) }
   }
   return <div className="stack" id="plan-results">
-    <Panel title={demo ? 'Viajes calculados' : 'Vista previa de la jornada'} description={labels[plan.status] + ' · ' + (plan.simulation ? 'Simulación' : plan.matrix_mode === 'static_road' ? 'Estimación vial estática' : 'Sin matriz aplicada') + (demo ? ' · ' + dateLabel : '')}
-      className={demo ? 'dispatch-results' : ''}
+    <Panel title={'Jornada del ' + dateLabel} description={labels[plan.status] + ' · ' + (plan.simulation ? 'Simulación' : plan.matrix_mode === 'static_road' ? 'Tiempos por calles, sin tráfico en vivo' : 'Sin matriz aplicada')}
+      className="dispatch-results"
       action={<div className="actions">{onAdjust && <button className="button" onClick={onAdjust}>Ajustar plan</button>}
-        <button className={'button' + (demo ? ' primary' : '')} disabled={!plan.trips.length || busy} onClick={() => void download()}>{busy ? <Busy>Preparando Excel…</Busy> : <><Download size={16} />Descargar Excel</>}</button></div>}>
+        <button className="button primary" disabled={!plan.trips.length || busy} onClick={() => void download()}>{busy ? <Busy>Preparando Excel…</Busy> : <><Download size={16} />Descargar Excel</>}</button></div>}>
       {error && <Notice text={error} error />}
       <div className="plan-totals">
-        <span><strong>{plan.trips.length}</strong> viajes</span>
-        <span><strong>{assigned.size}</strong> recogidas</span>
-        <span><strong>{new Set(plan.trips.map(trip => trip.vehicle_id)).size}</strong> vans en ruta</span>
-        {demo && <span><strong>{communes.size}</strong> comunas atendidas</span>}
+        <span><CountUp value={plan.trips.length} /> grupos</span>
+        <span><CountUp value={assigned.size} /> pasajeros</span>
+        <span><CountUp value={new Set(plan.trips.map(trip => trip.vehicle_id)).size} /> vans en ruta</span>
+        <span><CountUp value={communes.size} /> comunas</span>
         {demo && plan.unassigned.length > 0 && <a href="#sin-asignar"><strong>{plan.unassigned.length}</strong> sin asignar ↓</a>}
       </div>
       {demo && plan.matrix_source?.startsWith('OSRM') && <p className="map-caption">
         Tiempos estimados sin tráfico en vivo. <a href="https://routing.openstreetmap.de/about.html">OSRM / FOSSGIS</a>
         {' · '}<a href="https://www.openstreetmap.org/fixthemap">Corregir el mapa</a>
       </p>}
-      <div className={demo ? 'dispatch-results-grid' : 'stack'}>
+      <GroupsTable rows={groups} available={availableGroups(drivers)} />
+      <h3>Mapa e itinerario</h3>
+      <div className="dispatch-results-grid">
       <div className="stack">
       {!!vehicles.length && <div className="actions" aria-label="Vans en el mapa">
         <button className="button compact" aria-pressed={!vanFilter} onClick={() => { setVanFilter(''); setFocused(undefined) }}>Todas</button>
@@ -375,11 +422,11 @@ export function Results({ plan, api, vans, drivers, rides, terminals, customers,
           onClick={() => { setVanFilter(id); setFocused(undefined) }}><span className="route-dot" style={{ background: colors[index % colors.length] }} />
           {vans.find(van => van.id === id)?.identifier || id}</button>)}
       </div>}
-      <Suspense fallback={<div className="empty">Cargando mapa…</div>}><Map demo={demo && !hostedDemo} pins={visiblePins}
+      <Suspense fallback={<div className="empty">Cargando mapa…</div>}><Map demo={demo && !hostedDemo} basemap={routes?.basemap} pins={visiblePins}
         lines={vanFilter ? lines.filter(line => line.vehicle === vanFilter) : lines} focused={focused} /></Suspense>
       </div>
-      <div className="stack trip-list" aria-label="Itinerario">{demo && <h3>Itinerario</h3>}
-      {plan.trips.filter(t => !demo || !vanFilter || t.vehicle_id === vanFilter).map(t => <details key={t.vehicle_id + ':' + t.trip_number} open>
+      <div className="stack trip-list" aria-label="Itinerario">
+      {plan.trips.filter(t => !vanFilter || t.vehicle_id === vanFilter).map(t => <details key={t.vehicle_id + ':' + t.trip_number} open>
         <summary>{vans.find(v => v.id === t.vehicle_id)?.identifier || idLabel(t.vehicle_id)} · Viaje {t.trip_number} · {customers.find(c => c.id === t.customer_id)?.name || t.customer_id}</summary>
         <div className="trip-meta"><span>Conduce {drivers.find(d => d.id === t.driver_id)?.identifier || idLabel(t.driver_id)}</span>
           <span>{t.stops.length} recogidas</span><span>Salida {clock(t.dispatch_at)}</span><span>Llegada {clock(t.arrival_at)}</span><span>{Math.ceil(t.duration_seconds / 60)} min</span></div>

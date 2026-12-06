@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { ArrowRight, Check, LockKeyhole, MapPin, Route, Truck } from 'lucide-react'
-import type { Api, Customer, Depot, Driver, Matrix, Preparation, Review, Ride, Session, Terminal, Van } from './api'
+import type { Api, Customer, Grouping, Depot, Driver, Matrix, Preparation, Review, Ride, Session, Terminal, Van } from './api'
 import { Busy, Field, Notice, Panel } from './ui'
+import { DateConfirm } from './DateConfirm'
 
 const ruleFields = [
   ['max_onboard_minutes', 'Máximo a bordo (min)', 1, 240],
@@ -11,10 +12,10 @@ const ruleFields = [
   ['boarding_seconds', 'Embarque por pasajero (s)', 0, 600],
 ] as const
 
-export function PreparationPanel({ api, customers, terminals, vans, drivers, rides, reviews, date, session, onTerminals, onLocations, onChange, onReview, onGeo, onFleet, onImport, onCalculate, calculating }: {
+export function PreparationPanel({ api, customers, terminals, vans, drivers, rides, reviews, date, session, onTerminals, onLocations, onSaved, onDay, onChange, onReview, onGeo, onFleet, onImport, onCalculate, calculating }: {
   api: Api; customers: Customer[]; terminals: Terminal[]; vans: Van[]; drivers: Driver[]; rides: Ride[];
   reviews: Record<string, Review>; date: string; session: Session; onTerminals: () => Promise<void>;
-  onLocations: (ids: string[]) => Promise<void>;
+  onLocations: (ids: string[]) => Promise<void>; onSaved: (ride: Ride) => void; onDay: (day: string) => void;
   onChange: () => void; onReview: () => void; onGeo: () => void; onFleet: () => void; onImport: () => void;
   onCalculate: () => void; calculating: boolean
 }) {
@@ -92,9 +93,11 @@ export function PreparationPanel({ api, customers, terminals, vans, drivers, rid
   }
   const inbound = rides.filter(r => !r.excluded && r.direction === 'inbound' && r.service_date === date)
   const requestKey = inbound.map(r => r.id).sort().join(',')
+  const [locating, setLocating] = useState(false)
   useEffect(() => {
     if (!requestKey) return
-    onLocations(requestKey.split(',')).catch(e => setError(e.message))
+    setLocating(true)
+    onLocations(requestKey.split(',')).catch(e => setError(e.message)).finally(() => setLocating(false))
   }, [requestKey, onLocations])
   const pending = inbound.filter(r => r.validation_status !== 'valid').length
   const approved = inbound.filter(r => reviews[r.id]?.status === 'approved').length
@@ -105,7 +108,7 @@ export function PreparationPanel({ api, customers, terminals, vans, drivers, rid
   const checks = [
     { label: 'Terminales de llegada', detail: inbound.length ? (terminalReady ? 'Nómina con destinos georreferenciados' : 'Asigna los terminales pendientes en Solicitudes') : 'Selecciona el destino habitual de cada cliente', ready: inbound.length ? terminalReady : customers.every(c => !!config?.terminal_ids[c.id]) },
     { label: 'Tiempos de viaje', detail: session.demo ? 'Red vial de ejemplo fija · sin tráfico en vivo' : roadReady ? 'Proveedor local o matriz vial seleccionada' : 'Falta proveedor vial o matriz compatible', ready: roadReady },
-    { label: 'Recogidas', detail: inbound.length ? `${approved} de ${inbound.length} aprobadas · ${pending} solicitudes por revisar` : 'Se verifican al cargar la nómina', ready: inbound.length > 0 && approved === inbound.length && !pending },
+    { label: 'Recogidas', detail: locating ? 'Ubicando a cada pasajero en el mapa…' : inbound.length ? `${approved} de ${inbound.length} ubicadas · ${pending} solicitudes por revisar` : 'Se verifican al cargar la nómina', ready: inbound.length > 0 && approved === inbound.length && !pending },
     { label: 'Origen y flota', detail: `${crews.length} vans con conductor · ${baseReady ? 'base definida' : 'selecciona una base'}`, ready: baseReady && crews.length === 3 },
   ]
   const pointFields = <>
@@ -113,72 +116,85 @@ export function PreparationPanel({ api, customers, terminals, vans, drivers, rid
     <Field label="Latitud" name="latitude" type="number" step="any" min={-90} max={90} required />
     <Field label="Longitud" name="longitude" type="number" step="any" min={-180} max={180} required />
   </>
+  const groupingChoices: { value: Grouping; title: string; detail: string }[] = [
+    { value: 'compact', title: 'Menos viajes', detail: 'Junta a más pasajeros por van. Ahorra viajes y kilómetros.' },
+    { value: 'spread', title: 'Repartir en más viajes', detail: 'Usa todos los viajes disponibles para que cada grupo sea más chico.' },
+  ]
+  const blocked = !!busy || calculating || !!config?.locked
+  const ready = checks.every(check => check.ready)
   return <div className="stack preparation">
-    <Panel title="Antes de ponderar" description="Completa los factores de la operación y luego calcula con la nómina de la jornada."
-      action={config?.locked ? <span className="badge valid"><LockKeyhole size={13} /> Factores fijos</span> : <span className="badge">{dirty ? 'Cambios sin guardar' : 'Configuración operativa'}</span>}>
+    <Panel title={ready ? 'Todo listo para calcular' : 'Antes de calcular'} description={ready ? 'Terminales, tiempos, recogidas y flota están en orden.' : 'Completa los puntos en amarillo. El resto ya está configurado.'}
+      action={config?.locked ? <span className="badge valid"><LockKeyhole size={13} /> Ajustes fijos</span> : dirty ? <span className="badge pending_review">Cambios sin guardar</span> : undefined}>
       <ol className="preparation-checks">{checks.map((check, i) => <li key={check.label}>
         <span className={'preparation-number ' + (check.ready ? 'ready' : '')}>{check.ready ? <Check size={15} /> : i + 1}</span>
         <div><strong>{check.label}</strong><small>{check.detail}</small></div>
       </li>)}</ol>
-      {config?.locked && <p className="preparation-note">Prueba ceteris paribus: terminales, base, flota, red vial y reglas constantes. La nómina determina las rutas y horarios calculados.</p>}
       {error && <Notice text={error} error />}{notice && <Notice text={notice} />}
+      <DateConfirm api={api} rides={rides.filter(r => !r.excluded && r.direction === 'inbound')} onSaved={onSaved} onDay={onDay} />
       {busy && <span role="status" className="actions"><Busy>{busy}…</Busy></span>}
       {!config && !busy && <button className="button" onClick={() => void execute('Cargando preparación', load)}>Reintentar carga</button>}
     </Panel>
     {config && <>
       <form onSubmit={save} className="stack">
-        <Panel title="Terminales y salida" description="Valores habituales para nuevas cargas. Las solicitudes ya importadas se corrigen desde Solicitudes.">
-          <fieldset disabled={!!busy || calculating || config.locked}><div className="fields preparation-terminals">
-            {customers.map(customer => <Field label={'Terminal · ' + customer.name} key={customer.id}>
-              <select value={config.terminal_ids[customer.id] ?? ''} onChange={e => {
-                const terminal_ids = { ...config.terminal_ids }; if (e.target.value) terminal_ids[customer.id] = e.target.value; else delete terminal_ids[customer.id]
-                update({ ...config, terminal_ids })
-              }}><option value="">Seleccionar terminal</option>{terminals.filter(t => t.customer_id === customer.id && t.latitude != null && t.longitude != null)
-                .map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
-            </Field>)}
-            <Field label="Base de salida compartida"><select value={config.depot_id ?? ''} onChange={e => update({ ...config, depot_id: e.target.value || null })}>
-              <option value="">Seleccionar base</option>{depots.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
-            </select></Field>
-          </div></fieldset>
-          <div className="actions"><button type="button" className="button compact" onClick={onReview}><MapPin size={15} />Revisar destinos de la nómina</button>
-            <button type="button" className="button compact" onClick={onFleet}><Truck size={15} />Ver flota y turnos</button></div>
+        <Panel title="¿Cómo armamos los grupos?" description="Puedes cambiarlo y volver a calcular cuando quieras.">
+          <fieldset className="choice-grid" disabled={blocked} role="radiogroup" aria-label="Armado de grupos">
+            {groupingChoices.map(choice => <label key={choice.value} className="choice">
+              <input type="radio" name="grouping" value={choice.value} checked={(config.rules.grouping ?? 'compact') === choice.value}
+                onChange={() => update({ ...config, rules: { ...config.rules, grouping: choice.value } })} />
+              <strong>{choice.title}</strong><small>{choice.detail}</small>
+            </label>)}
+          </fieldset>
+          <div className="actions"><button type="button" className="button compact" onClick={onFleet}><Truck size={15} />Ver flota y turnos</button>
+            <button type="button" className="button compact" onClick={onReview}><MapPin size={15} />Revisar destinos</button></div>
         </Panel>
-        <Panel title="Tiempos y reglas de cálculo" description="Mantén estos valores constantes al comparar cargas de pasajeros.">
-          <fieldset disabled={!!busy || calculating || config.locked}>
-            <Field label="Matriz vial guardada"><select value={config.matrix_id ?? ''} onChange={e => update({ ...config, matrix_id: e.target.value || null })}>
-              <option value="">{session.road_available ? 'Generar con el proveedor configurado' : 'Seleccionar matriz vial'}</option>
-              {matrices.filter(m => m.mode === 'static_road' && !m.simulation).map(m => <option key={m.id} value={m.id}>{m.provider} · {m.map_version} · {m.id.slice(0, 8)}</option>)}
-            </select></Field>
+        <details className="preparation-advanced"><summary>Opciones avanzadas · terminales, base y tiempos</summary>
+          <fieldset disabled={blocked} className="stack">
+            <div className="fields">
+              {customers.map(customer => <Field label={'Terminal · ' + customer.name} key={customer.id}>
+                <select value={config.terminal_ids[customer.id] ?? ''} onChange={e => {
+                  const terminal_ids = { ...config.terminal_ids }; if (e.target.value) terminal_ids[customer.id] = e.target.value; else delete terminal_ids[customer.id]
+                  update({ ...config, terminal_ids })
+                }}><option value="">Seleccionar terminal</option>{terminals.filter(t => t.customer_id === customer.id && t.latitude != null && t.longitude != null)
+                  .map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
+              </Field>)}
+              <Field label="Base de salida compartida"><select value={config.depot_id ?? ''} onChange={e => update({ ...config, depot_id: e.target.value || null })}>
+                <option value="">Seleccionar base</option>{depots.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+              </select></Field>
+              <Field label="Tiempos de viaje"><select value={config.matrix_id ?? ''} onChange={e => update({ ...config, matrix_id: e.target.value || null })}>
+                <option value="">{session.road_available ? 'Calcular con el proveedor de calles' : 'Seleccionar matriz guardada'}</option>
+                {matrices.filter(m => m.mode === 'static_road' && !m.simulation).map(m => <option key={m.id} value={m.id}>{m.provider} · {m.map_version} · {m.id.slice(0, 8)}</option>)}
+              </select></Field>
+            </div>
             <div className="fields">{ruleFields.map(([key, label, min, max]) => <Field key={key} label={label} type="number" min={min} max={max} step={1} required
               value={config.rules[key]} onChange={e => update({ ...config, rules: { ...config.rules, [key]: e.target.value === '' ? '' : Number(e.target.value) } } as Preparation)} />)}</div>
           </fieldset>
-          <p className="preparation-note">Los tiempos viales son estáticos. Una matriz guardada debe corresponder a las recogidas, terminales y orígenes actuales.</p>
-          {!config.locked && <details className="preparation-matrix"><summary>Cargar una matriz vial verificada</summary>
-            <p className="preparation-note">Completa las recogidas y descarga la plantilla de esta nómina. Rellena cada tramo con segundos y metros del proveedor vial; indica su fuente y fecha de verificación.</p>
+          {!config.locked && <details className="preparation-matrix"><summary>Cargar una matriz de tiempos verificada</summary>
+            <p className="preparation-note">Descarga la plantilla de esta nómina, rellena segundos y metros de cada tramo con su fuente y fecha, y vuelve a subirla.</p>
             <div className="actions"><button className="button compact" type="button" disabled={!inbound.length || !terminalReady || !!pending || crews.length !== 3} onClick={downloadMatrixTemplate}>Descargar plantilla JSON</button>
               <Field label="Importar matriz JSON" type="file" accept=".json,application/json" disabled={!!busy || calculating} onChange={event => {
                 const file = event.target.files?.[0]; if (file) void importMatrix(file); event.target.value = ''
               }} /></div>
           </details>}
-          {!config.locked && <button className="button primary" disabled={!!busy || calculating || !dirty}>Guardar factores</button>}
-        </Panel>
+          {!config.locked && <details className="preparation-register"><summary>Registrar un terminal o una base</summary><div className="preparation-forms">
+            <form className="stack" onSubmit={e => void create(e, 'terminal')}><h3>Nuevo terminal</h3>
+              <Field label="Cliente"><select name="customer_id">{customers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
+              {pointFields}<button className="button" disabled={!!busy}>Registrar terminal</button>
+            </form>
+            <form className="stack" onSubmit={e => void create(e, 'base')}><h3>Nueva base</h3>{pointFields}<button className="button" disabled={!!busy}>Registrar base</button></form>
+          </div></details>}
+        </details>
+        {!config.locked && dirty && <button className="button primary" disabled={!!busy || calculating}>Guardar cambios</button>}
       </form>
-      {!config.locked && <details className="preparation-register"><summary>Registrar un terminal o una base</summary><div className="preparation-forms">
-        <form className="stack" onSubmit={e => void create(e, 'terminal')}><h3>Nuevo terminal</h3>
-          <Field label="Cliente"><select name="customer_id">{customers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
-          {pointFields}<button className="button" disabled={!!busy}>Registrar terminal</button>
-        </form>
-        <form className="stack" onSubmit={e => void create(e, 'base')}><h3>Nueva base</h3>{pointFields}<button className="button" disabled={!!busy}>Registrar base</button></form>
-      </div></details>}
-      <Panel title="Nómina de la jornada" description={inbound.length ? `${inbound.length} pasajeros · ${date}` : 'Carga el listado de pasajeros para verificar recogidas y horarios.'}>
+      <section className="cta-bar" aria-label="Calcular">
+        <div><strong>{inbound.length ? `${inbound.length} pasajeros · ${date}` : 'Aún no hay nómina para este día'}</strong>
+          <p>{dirty ? 'Guarda los cambios antes de calcular.' : inbound.length ? 'Cuando calcules verás los grupos y el mapa.' : 'Sube el Excel en el paso 1.'}</p></div>
         <div className="actions">
-          <button className="button" onClick={onImport}>Cargar nómina <ArrowRight size={15} /></button>
-          {!config.locked && <button className="button" onClick={onGeo}>Completar recogidas</button>}
-          <button className="button primary" disabled={!!busy || dirty || calculating || !inbound.length || !baseReady || !roadReady || !terminalReady || !!pending || crews.length !== 3}
-            onClick={onCalculate}>{calculating ? <Busy>Calculando rutas…</Busy> : <><Route size={16} />Ponderar rutas</>}</button>
+          {!inbound.length && <button className="button" onClick={onImport}>Subir Excel <ArrowRight size={15} /></button>}
+          {!config.locked && (!!pending || approved < inbound.length) && <button className="button" onClick={onGeo}>Completar recogidas</button>}
+          <button className="button primary big" disabled={!!busy || locating || dirty || calculating || !inbound.length || !baseReady || !roadReady || !terminalReady || !!pending || crews.length !== 3}
+            onClick={onCalculate}>{calculating ? <Busy>Calculando…</Busy> : <><Route size={18} />Calcular grupos</>}</button>
         </div>
-        {dirty && <p className="preparation-note">Guarda los factores antes de calcular.</p>}
-      </Panel>
+      </section>
     </>}
   </div>
 }

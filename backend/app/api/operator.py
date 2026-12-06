@@ -12,6 +12,7 @@ from app.api.geospatial import GeoAccess
 from app.api.ingestion import read_xlsx
 from app.api.routes import DB, require
 from app.export.excel import export_joint_preview
+from app.geo.autolocate import auto_locate
 from app.geo.models import Approval, LocationReview, MatrixInput, MatrixRecord
 from app.geo.service import (
     GeoInputError,
@@ -229,6 +230,8 @@ def prepare_locations(ids: Annotated[list[str], Body(max_length=60)], db: DB, ac
                             }
                         ),
                     )
+        if current.status != "approved" and access.auto_locate and not access.demo_mode:
+            current = auto_locate(db, access, ride)
         output[ride.id] = current
     return output
 

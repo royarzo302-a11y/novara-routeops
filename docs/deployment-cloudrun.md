@@ -12,6 +12,29 @@
 - **Subida a Cloud Build:** `.gcloudignore` deja fuera `data/`, planillas, bases locales, `.env` y claves; las nóminas reales nunca salen del equipo.
 - **Región:** `southamerica-west1` (Santiago).
 
+## Opción A: desde la consola web (sin instalar nada)
+
+Cloud Build construye la imagen directo desde GitHub, así que las nóminas reales nunca salen del equipo.
+
+1. En [console.cloud.google.com](https://console.cloud.google.com) crea un proyecto (por ejemplo `novara-piloto`).
+2. **Secret Manager** → activa la API y crea dos secretos:
+   - `novara-ors-key`: la clave de HeiGIT.
+   - `novara-access-key`: la clave de acceso. Genérala con `openssl rand -base64 48 | pbcopy` y pégala.
+3. **Cloud Run** → *Deploy container* → *Service* → *Continuously deploy from a repository* → *Set up with Cloud Build*.
+   - Conecta GitHub, repositorio `novara-routeops`, rama `^main$`.
+   - *Build type*: Dockerfile, ruta `/Dockerfile.pilot`.
+4. Servicio:
+   - Nombre `novara-piloto`, región `southamerica-west1`, *Allow public access* (la API igual exige la clave).
+   - Instancias: mínimo 1, máximo 1.
+   - *Container(s)*: puerto `10000`, memoria `2 GiB`, CPU `1`, timeout `300`, concurrencia `20`.
+   - Variables: `NOVARA_GEO_EXTERNAL_AUTHORIZED=1`, `NOVARA_SOLVER_WORKERS=4`.
+   - *Reference a secret* como variable: `NOVARA_GEO_TOKEN` ← `novara-access-key` (latest) y `NOVARA_ORS_API_KEY` ← `novara-ors-key` (latest). Acepta darle acceso a la cuenta de servicio.
+5. *Create*. El primer build tarda unos 10 minutos; luego cada push a `main` despliega solo.
+
+La URL aparece arriba en la página del servicio. Para compartir la clave, ábrela en Secret Manager → `novara-access-key` → *Actions* → *View secret value*.
+
+## Opción B: desde la terminal
+
 ## Una sola vez
 
 ```sh

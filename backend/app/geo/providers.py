@@ -4,12 +4,19 @@ import ipaddress
 import json
 import math
 import re
+import ssl
 from collections.abc import Sequence
 from datetime import datetime
 from http.client import HTTPException
 from typing import Protocol
 from urllib.parse import urlencode, urlsplit
-from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+from urllib.request import (
+    HTTPRedirectHandler,
+    HTTPSHandler,
+    ProxyHandler,
+    Request,
+    build_opener,
+)
 from uuid import uuid4
 
 from app.geo.models import AddressCheck, Candidate, Point, TrafficMode
@@ -249,6 +256,15 @@ ORS_MAX_WAYPOINTS = 50
 MAX_RESPONSE_BYTES = 4_000_000
 
 
+def tls_context():
+    """Python.org builds on macOS ship without system CAs; prefer certifi's bundle when present."""
+    try:
+        import certifi
+    except ImportError:
+        return ssl.create_default_context()
+    return ssl.create_default_context(cafile=certifi.where())
+
+
 class ExternalHttp:
     """HTTPS JSON client pinned to one explicitly authorized external origin."""
 
@@ -260,7 +276,7 @@ class ExternalHttp:
             raise ValueError("Falta la clave del proveedor externo")
         self.origin = origin.rstrip("/")
         self.api_key = api_key.strip()
-        self.opener = build_opener(NoRedirect())
+        self.opener = build_opener(NoRedirect(), HTTPSHandler(context=tls_context()))
 
     def post(self, path: str, body: dict):
         request = Request(

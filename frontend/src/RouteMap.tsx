@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { Point } from './api'
 import 'leaflet/dist/leaflet.css'
 
-export const colors = ['#117a6e', '#4267a1', '#936145']
+export const colors = ['#5b5bf6', '#10b981', '#f97316']
 export type MapPin = Point & { key: string; label: string; detail?: string; number?: number; color?: string; terminal?: boolean; vehicle?: string }
 export type MapLine = { key: string; points: Point[]; color: string; vehicle: string; road?: boolean }
 const DRAW_MS = 1800

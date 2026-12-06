@@ -15,13 +15,13 @@ try {
   await page.goto(base)
   await page.getByLabel('Clave de la demo').fill(password)
   await page.getByRole('button', { name: 'Entrar a la demo' }).click()
-  await page.getByRole('heading', { name: 'Planifica tus rutas' }).waitFor()
-  await page.getByRole('button', { name: 'Preparación', exact: true }).click()
-  await page.getByText('Factores fijos', { exact: true }).waitFor()
+  await page.getByRole('heading', { name: 'Sube el Excel del día' }).waitFor()
+  await page.getByRole('button', { name: 'Ajustar', exact: true }).click()
+  await page.getByText('Ajustes fijos', { exact: true }).waitFor()
   assert(await page.getByLabel('Base de salida compartida').isDisabled())
   assert(await page.getByLabel('Máximo a bordo (min)').isDisabled())
   assert.equal(await page.getByLabel('Máximo a bordo (min)').inputValue(), '60')
-  assert.equal(await page.getByRole('button', { name: 'Guardar factores' }).count(), 0)
+  assert.equal(await page.getByRole('button', { name: 'Guardar cambios' }).count(), 0)
   if (process.env.NOVARA_UX_EVIDENCE) {
     await page.setViewportSize({ width: 1440, height: 1050 })
     await page.screenshot({ path: process.env.NOVARA_UX_EVIDENCE + '/preparation-desktop.png', fullPage: true })
@@ -30,7 +30,7 @@ try {
     await page.screenshot({ path: process.env.NOVARA_UX_EVIDENCE + '/preparation-mobile.png', fullPage: true })
     await page.setViewportSize({ width: 1440, height: 900 })
   }
-  await page.getByRole('button', { name: 'Importar Excel', exact: true }).click()
+  await page.getByRole('button', { name: 'Cargar Excel', exact: true }).click()
 
   for (const [slug, commune] of [['gran-america', 'Pudahuel'], ['lo-blanco', 'Maipú']]) {
     const downloaded = page.waitForEvent('download')
@@ -50,10 +50,10 @@ try {
     if (slug === 'gran-america') await page.getByRole('button', { name: 'Cargar otra nómina' }).click()
   }
   await page.getByRole('button', { name: 'Revisar preparación' }).click()
-  await page.getByRole('heading', { name: 'Antes de ponderar' }).waitFor()
+  await page.getByRole('heading', { name: /calcular/ }).waitFor()
   const solving = page.waitForResponse(response => response.url().endsWith('/api/v3/plans/preview'))
   const before = performance.now()
-  await page.getByRole('button', { name: 'Ponderar rutas' }).click()
+  await page.getByRole('button', { name: 'Calcular grupos' }).click()
   const response = await solving
   const elapsed = Math.round(performance.now() - before)
   const plan = await response.json()
@@ -61,7 +61,7 @@ try {
   assert.equal(plan.simulation, true)
   assert.equal(plan.trips.reduce((n, trip) => n + trip.stops.length, 0) + plan.unassigned.length, 16)
   assert.deepEqual(new Set(plan.trips.map(trip => trip.customer_id)), new Set(['gran_america', 'lo_blanco']))
-  await page.getByRole('heading', { name: 'Viajes calculados' }).waitFor()
+  await page.getByRole('heading', { name: /^Jornada del/ }).waitFor()
   await page.locator('.pin-icon').first().waitFor()
   if (process.env.NOVARA_UX_EVIDENCE) {
     await page.screenshot({ path: process.env.NOVARA_UX_EVIDENCE + '/planning-desktop.png', fullPage: true })
@@ -71,7 +71,7 @@ try {
   assert.equal((await exported).suggestedFilename(), 'novara-vista-previa.xlsx')
   assert.match(page.url(), /\/planificacion$/)
   await page.reload()
-  await page.getByRole('heading', { name: 'Prepara tus rutas' }).waitFor()
+  await page.getByRole('heading', { name: 'Resultados' }).waitFor()
   assert.equal(await page.getByLabel('Clave de la demo').count(), 0)
   assert.deepEqual(external, [])
   console.log(JSON.stringify({ solicitudes: 16, viajes: plan.trips.length, no_asignados: plan.unassigned.length, jornada_ms: elapsed }))

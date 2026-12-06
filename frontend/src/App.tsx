@@ -11,13 +11,15 @@ import { PreparationPanel } from './Preparation'
 const RouteMap = lazy(() => import('./RouteMap'))
 const sections = [
   { id: 'home', label: 'Resumen', icon: LayoutDashboard },
-  { id: 'prepare', label: 'Preparación', icon: Settings2 },
-  { id: 'import', label: 'Importar Excel', icon: CloudUpload },
+  { id: 'prepare', label: 'Ajustar', icon: Settings2 },
+  { id: 'import', label: 'Cargar Excel', icon: CloudUpload },
   { id: 'review', label: 'Solicitudes', icon: ClipboardList },
   { id: 'geo', label: 'Ubicaciones', icon: MapPin },
   { id: 'fleet', label: 'Flota', icon: Truck },
-  { id: 'plan', label: 'Planificación', icon: Route },
+  { id: 'plan', label: 'Resultados', icon: Route },
 ] as const
+// The three steps of a working day; everything else lives under "Más".
+const steps: Page[] = ['import', 'prepare', 'plan']
 type Page = typeof sections[number]['id']
 type Connection = { token: string; session: Session }
 const demoToken = !hostedDemo && import.meta.env.VITE_NOVARA_DEMO === '1' ? 'novara-local-demo' : ''
@@ -78,30 +80,35 @@ export default function App() {
         : <span className="actions" role="status"><Busy>Preparando la demo…</Busy></span>}
     </Panel>
   </Shell>
-  return <Shell page="home">
-    <Title page="home" />
-    <div className="metric-grid">
-      <Metric label="Pasajeros" icon={UsersRound} value="—" />
-      <Metric label="Solicitudes válidas" icon={ScanLine} value="—" />
-      <Metric label="Pendientes de revisión" icon={ClipboardList} value="—" />
-      <Metric label="Vans disponibles" icon={Truck} value="—" />
-    </div>
-    <div className="dashboard-grid">
-      <Panel title="Mapa operativo" description="Recogidas y terminales de la jornada">
-        <div className="map-placeholder">
-          <div className="map-empty"><span><Navigation size={24} /></span><strong>Vista de jornada</strong><p>Conecta tu sesión para consultar nóminas, ubicaciones y recorridos.</p></div>
-        </div>
-      </Panel>
-      <Panel title="Acceso de operador" description="Pega el token o la línea NOVARA_GEO_TOKEN completa del archivo .env." action={<LockKeyhole size={18} className="muted" />}>
+  return <Shell page="import">
+    <section className="login">
+      <div className="login-copy"><span className="eyebrow">Planificación de traslados</span>
+        <h1>De la nómina a los grupos, en tres pasos.</h1>
+        <p>Sube el Excel del día, elige cómo armar los grupos y descarga las rutas de cada van.</p>
+        <ol className="login-steps"><li><span>1</span>Cargar Excel</li><li><span>2</span>Ajustar</li><li><span>3</span>Resultados</li></ol>
+      </div>
+      <Panel title="Entrar" description="Pega la línea NOVARA_GEO_TOKEN de tu archivo .env." action={<LockKeyhole size={18} className="muted" />}>
         <form className="stack" onSubmit={connect}>
           {error && <Notice text={error} error />}
           <Field label="Token de operador" name="token" type="password" required autoComplete="off" />
-          <button className="button primary" disabled={loading}>{loading ? <Busy>Conectando…</Busy> : <>Conectar sesión <ArrowRight size={16} /></>}</button>
+          <button className="button primary big" disabled={loading}>{loading ? <Busy>Conectando…</Busy> : <>Conectar sesión <ArrowRight size={16} /></>}</button>
         </form>
       </Panel>
-    </div>
-    <Panel title="Flota compartida" description="Gran América y Lo Blanco"><FleetCards vans={[]} drivers={[]} /></Panel>
+    </section>
   </Shell>
+}
+
+function journeyTitle(page: Page, planned: boolean) {
+  if (page === 'import') return 'Sube el Excel del día'
+  if (page === 'prepare') return 'Revisa y ajusta'
+  return planned ? 'Tus grupos del día' : 'Resultados'
+}
+
+function journeyHint(page: Page, planned: boolean, demo: boolean) {
+  if (page === 'import') return demo ? 'Prueba con una nómina de ejemplo: pasajeros ficticios con direcciones reales de Santiago.'
+    : 'Arrastra la nómina de Gran América o Lo Blanco. Detectamos el cliente y la fecha por ti.'
+  if (page === 'prepare') return 'Confirma la flota y elige cómo armar los grupos. Lo demás ya viene listo.'
+  return planned ? 'Cada tarjeta es un viaje: quién va, en qué van y a qué hora sale.' : 'Calcula desde el paso 2 para ver los grupos aquí.'
 }
 
 function Title({ page, children }: { page: Page; children?: React.ReactNode }) {
@@ -121,33 +128,44 @@ function Metric({ icon: Icon, label, value }: { icon: typeof UsersRound; label: 
   return <article className="metric"><span className="metric-icon"><Icon size={19} /></span><span>{label}</span><strong>{value}</strong></article>
 }
 
-function Shell({ page, go, onLogout, children, demo }: { page: Page; go?: (p: Page) => void; onLogout?: () => void; children: React.ReactNode; demo?: boolean }) {
-  const navButton = ({ id, label, icon: Icon }: typeof sections[number]) => <button key={id} className={page === id ? 'selected' : ''}
-    aria-current={page === id ? 'page' : undefined} disabled={!go && id !== 'home'} onClick={() => go?.(id)}><Icon size={17} />{label}</button>
+function Shell({ page, go, onLogout, children, demo, done = -1 }: { page: Page; go?: (p: Page) => void; onLogout?: () => void; children: React.ReactNode; demo?: boolean; done?: number }) {
+  const more = useRef<HTMLDetailsElement>(null)
+  useEffect(() => {
+    const close = (event: Event) => {
+      const menu = more.current
+      if (!menu?.open) return
+      if (event instanceof KeyboardEvent ? event.key === 'Escape' : !menu.contains(event.target as Node)) menu.open = false
+    }
+    document.addEventListener('pointerdown', close)
+    document.addEventListener('keydown', close)
+    return () => { document.removeEventListener('pointerdown', close); document.removeEventListener('keydown', close) }
+  }, [])
+  const open = (id: Page) => { if (more.current) more.current.open = false; go?.(id) }
+  const tools = sections.filter(s => !steps.includes(s.id) && (!hostedDemo || s.id !== 'geo'))
   return <div className={'shell' + (demo ? ' demo-shell' : '')}>
-    <aside className="sidebar">
-      <div className="brand"><div className="brand-icon"><Waypoints size={22} /></div><div><strong>Novara</strong><small>ROUTEOPS</small></div></div>
-      <p className="nav-label">OPERACIONES</p>
-      <nav aria-label="Operaciones">{demo ? <>
-        {sections.filter(s => s.id === 'prepare' || s.id === 'import' || s.id === 'plan').map(navButton)}
-        <details className="nav-tools" open={page !== 'import' && page !== 'plan' && page !== 'prepare' || undefined}>
-          <summary><Settings2 size={16} /> Herramientas</summary>
-        {sections.filter(s => s.id !== 'prepare' && s.id !== 'import' && s.id !== 'plan' && (!hostedDemo || s.id !== 'geo')).map(navButton)}
-        </details>
-      </> : sections.map(navButton)}</nav>
-      <div className="sidebar-bottom"><div className="local-marker" /><div><strong>{demo ? 'Demo local' : 'Entorno local'}</strong><small>{demo ? 'Datos ficticios' : 'Novara RouteOps v0.5'}</small></div></div>
-    </aside>
-    <div className="workspace"><header className="topbar"><div><span>Operaciones</span><span className="divider">/</span><strong>{sections.find(p => p.id === page)?.label}</strong></div>
-      {demo ? <div className="actions"><span className="demo-chip"><span />Modo simulación</span>
-        {hostedDemo && onLogout && <button className="button compact" onClick={onLogout}>Cerrar sesión</button>}</div>
-        : onLogout ? <button className="button compact" onClick={onLogout}><LogOut size={15} />Cerrar sesión</button> : <span className="badge"><LockKeyhole size={13} />Sesión privada</span>}
-    </header><main id="main">{children}</main></div>
+    <header className="appbar"><div className="appbar-inner">
+      <div className="brand"><div className="brand-icon"><Waypoints size={20} /></div><div><strong>Novara</strong><small>ROUTEOPS</small></div></div>
+      {go && <nav className="steps-nav" aria-label="Pasos de la jornada">{steps.map((id, index) => {
+        const section = sections.find(s => s.id === id)!
+        return <button key={id} className={(page === id ? 'selected' : '') + (index <= done && page !== id ? ' done' : '')}
+          aria-current={page === id ? 'page' : undefined} disabled={!go} onClick={() => go?.(id)}>
+          <span className="step-number">{index <= done && page !== id ? <Check size={13} /> : index + 1}</span>{section.label}</button>
+      })}</nav>}
+      <div className="appbar-end">
+        {go && <details className="more-menu" ref={more}><summary><Settings2 size={16} />Más</summary>
+          <nav aria-label="Herramientas">{tools.map(({ id, label, icon: Icon }) => <button key={id} className={page === id ? 'selected' : ''}
+            aria-current={page === id ? 'page' : undefined} onClick={() => open(id)}><Icon size={16} />{label}</button>)}</nav></details>}
+        {demo && <span className="demo-chip"><span />Simulación</span>}
+        {onLogout && (!demo || hostedDemo) && <button className="button compact" onClick={onLogout}><LogOut size={15} />Cerrar sesión</button>}
+      </div>
+    </div></header>
+    <div className="workspace"><main id="main">{children}</main></div>
   </div>
 }
 
 function Workspace({ connection, onLogout }: { connection: Connection; onLogout: () => Promise<void> }) {
   const api = useMemo(() => apiClient(connection.token), [connection.token])
-  const [page, updatePage] = useState<Page>(() => hostedDemo ? fromUrl() : connection.session.demo ? 'import' : 'home')
+  const [page, updatePage] = useState<Page>(() => hostedDemo ? fromUrl() : 'import')
   const setPage = useCallback((next: Page) => {
     if (hostedDemo && window.location.pathname !== pageUrls[next]) window.history.pushState(null, '', pageUrls[next])
     updatePage(next)
@@ -337,15 +355,14 @@ function Workspace({ connection, onLogout }: { connection: Connection; onLogout:
     } catch (e) { setError((e as Error).message) }
   }
   const previewMap = useMemo(() => plan ? planMapData(plan, terminals, reviews, rides, vans) : undefined, [plan, terminals, reviews, rides, vans])
-  const batchPicker = <Panel title="Lotes de trabajo" description="Activa los archivos que quieres revisar o planificar.">
+  const batchPicker = <Panel title="Nóminas cargadas" description="Marca la nómina del día que quieres calcular.">
     {!selectedBatches.length && batches.length > 0 && <button className="button compact" disabled={!!loadingBatch}
       onClick={() => void toggleBatch(batches[0].id, true)}>Reabrir último lote</button>}
     {!batches.length ? <div className="empty">Todavía no hay nóminas importadas.</div> : <div className="selection">
       {batches.map(b => <label key={b.id} className="check"><input type="checkbox" disabled={!!loadingBatch}
         checked={selectedBatches.includes(b.id)} onChange={e => void toggleBatch(b.id, e.target.checked)} />
         {customers.find(c => c.id === b.customer_id)?.name || b.customer_id} · {(b.service_dates ?? rosterDates(loaded[b.id] ?? [])).join(', ') || b.expected_service_date || 'Fecha operativa por revisar'} · {b.records} solicitudes
-        {b.created_at && <small>Importado {new Intl.DateTimeFormat('es-CL', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Santiago' }).format(new Date(b.created_at))}</small>}
-        <span className="badge">{b.role === 'original' ? 'Original' : 'Interna'} · {b.id.slice(0, 8)}</span>
+        {b.role !== 'original' && <span className="badge">Copia interna</span>}
       </label>)}</div>}
     {loadingBatch && <span role="status" className="actions"><Busy>Cargando lote…</Busy></span>}
     {overlap && <Notice error text="Hay personas repetidas en lotes originales del mismo cliente y fecha. Desactiva una copia antes de calcular." />}
@@ -353,7 +370,7 @@ function Workspace({ connection, onLogout }: { connection: Connection; onLogout:
   const dateControl = <div className="date-control"><CalendarDays size={17} /><Field label="Fecha operativa" type="date" value={date} onChange={e => {
       invalidatePlan(); setDate(e.target.value)
     }} /></div>
-  const activeStep = plan && page === 'plan' ? 3 : runningQuick || (page === 'plan' && selectedBatches.length) ? 2 : page === 'prepare' ? 1 : 0
+  const doneStep = plan ? 1 : selectedBatches.length ? 0 : -1
   const uploadPanel = <ImportPanel api={api} customers={customers} terminals={terminals} date={date}
     onImport={addImport} onTerminals={refreshTerminals} demo={demo} planning={runningQuick} />
   const importFeedback = lastAutomatic && !plan && <Panel title={customers.find(item => item.id === lastAutomatic.customer_id)?.name ?? 'Cliente detectado'}
@@ -373,23 +390,18 @@ function Workspace({ connection, onLogout }: { connection: Connection; onLogout:
         requestAnimationFrame(() => document.getElementById('plan-results')?.scrollIntoView({ block: 'start' }))
       }
     }} onLocations={loadLocations} session={connection.session} /></>
-  return <Shell page={page} go={setPage} onLogout={onLogout} demo={demo}>
-    {demo && (page === 'import' || page === 'plan') ? <header className="journey-header">
-      <div><h1 id="journey-heading" tabIndex={-1}>{page === 'import' ? 'Planifica tus rutas' : plan ? 'Rutas de la jornada' : 'Prepara tus rutas'}</h1>
-      <p>{page === 'import' ? 'Simula una jornada con direcciones públicas de Santiago y pasajeros ficticios.' : 'Revisa los viajes, sus horarios y puntos de recogida.'}</p></div>
-      {page === 'plan' && <div className="actions">
+  return <Shell page={page} go={setPage} onLogout={onLogout} demo={demo} done={doneStep}>
+    {steps.includes(page) ? <header className="journey-header">
+      <div><span className="eyebrow">Paso {steps.indexOf(page) + 1} de 3</span>
+        <h1 id="journey-heading" tabIndex={-1}>{journeyTitle(page, !!plan)}</h1><p>{journeyHint(page, !!plan, demo)}</p></div>
+      {page === 'plan' && demo && <div className="actions">
         <button className="button" disabled={loadingScenario} onClick={() => setPage('import')}><CloudUpload size={17} />Cargar otra nómina</button>
         <button className="button" disabled={loadingScenario || runningQuick} onClick={() => void simulateAgain()}>
           {loadingScenario ? <Busy>Preparando jornada…</Busy> : <><Route size={17} />Simular otra jornada</>}
         </button>
       </div>}
+      {page === 'prepare' && !demo && dateControl}
     </header> : <Title page={page}>{dateControl}</Title>}
-    {demo && (page === 'import' || page === 'prepare' || page === 'plan') && <ol className="journey-steps" aria-label="Avance de la jornada">
-      {[{ label: 'Cargar nómina', icon: CloudUpload }, { label: 'Preparar factores', icon: Settings2 }, { label: 'Calcular rutas', icon: Route }, { label: 'Revisar y exportar', icon: Download }].map(({ label, icon: Icon }, index) =>
-        <li key={label} aria-current={index === activeStep ? 'step' : undefined} className={index < activeStep ? 'done' : undefined}>
-          <span>{index < activeStep ? <Check size={16} /> : <Icon size={16} />}</span>{label}
-        </li>)}
-    </ol>}
     {busy && <Notice text="Cargando la sesión y la flota…" />}
     {error && <div className="actions"><Notice text={error} error /><button className="button" onClick={() => void refresh()}>Reintentar carga</button></div>}
     {!busy && page === 'home' && <>
@@ -438,9 +450,6 @@ function Workspace({ connection, onLogout }: { connection: Connection; onLogout:
       </Panel>
     </div>}
     {!busy && page === 'import' && !demo && <>
-      <Panel title="Factores de la operación" description="Revisa terminales, base, tiempos de viaje y reglas antes del cálculo.">
-        <button className="button" onClick={() => setPage('prepare')}><Settings2 size={16} />Completar preparación</button>
-      </Panel>
       {uploadPanel}{importFeedback}
       {batchPicker}<button className="button" onClick={() => setPage('review')}>Abrir solicitudes <ArrowRight size={16} /></button>
     </>}

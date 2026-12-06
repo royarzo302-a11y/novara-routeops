@@ -4,10 +4,10 @@ import { type Api, type Batch, type Customer, type Driver, type Matrix, type Pla
 import { Busy, Field, Notice, Panel, VanArt } from './ui'
 import type { MapPin as Pin, MapLine } from './RouteMap'
 import type { PlanInputs } from './quickPlan'
-import { availableGroups, groupRows, GroupsTable } from './Groups'
+import { availableGroups, groupRows, GroupsTable, VAN_COLORS } from './Groups'
 
 const Map = lazy(() => import('./RouteMap'))
-const colors = ['#117a6e', '#4267a1', '#936145']
+const colors = VAN_COLORS
 type Origin = Point & { source: string }
 const number = (value: FormDataEntryValue | null) => Number(String(value))
 const idLabel = (id: string) => id.slice(0, 8)
@@ -376,16 +376,16 @@ export function Results({ plan, api, vans, drivers, rides, terminals, customers,
     finally { setBusy(false) }
   }
   return <div className="stack" id="plan-results">
-    <Panel title={demo ? 'Viajes calculados' : 'Vista previa de la jornada'} description={labels[plan.status] + ' · ' + (plan.simulation ? 'Simulación' : plan.matrix_mode === 'static_road' ? 'Estimación vial estática' : 'Sin matriz aplicada') + (demo ? ' · ' + dateLabel : '')}
-      className={demo ? 'dispatch-results' : ''}
+    <Panel title={'Jornada del ' + dateLabel} description={labels[plan.status] + ' · ' + (plan.simulation ? 'Simulación' : plan.matrix_mode === 'static_road' ? 'Tiempos por calles, sin tráfico en vivo' : 'Sin matriz aplicada')}
+      className="dispatch-results"
       action={<div className="actions">{onAdjust && <button className="button" onClick={onAdjust}>Ajustar plan</button>}
-        <button className={'button' + (demo ? ' primary' : '')} disabled={!plan.trips.length || busy} onClick={() => void download()}>{busy ? <Busy>Preparando Excel…</Busy> : <><Download size={16} />Descargar Excel</>}</button></div>}>
+        <button className="button primary" disabled={!plan.trips.length || busy} onClick={() => void download()}>{busy ? <Busy>Preparando Excel…</Busy> : <><Download size={16} />Descargar Excel</>}</button></div>}>
       {error && <Notice text={error} error />}
       <div className="plan-totals">
-        <span><strong>{plan.trips.length}</strong> viajes</span>
-        <span><strong>{assigned.size}</strong> recogidas</span>
+        <span><strong>{plan.trips.length}</strong> grupos</span>
+        <span><strong>{assigned.size}</strong> pasajeros</span>
         <span><strong>{new Set(plan.trips.map(trip => trip.vehicle_id)).size}</strong> vans en ruta</span>
-        {demo && <span><strong>{communes.size}</strong> comunas atendidas</span>}
+        <span><strong>{communes.size}</strong> comunas</span>
         {demo && plan.unassigned.length > 0 && <a href="#sin-asignar"><strong>{plan.unassigned.length}</strong> sin asignar ↓</a>}
       </div>
       {demo && plan.matrix_source?.startsWith('OSRM') && <p className="map-caption">
@@ -393,7 +393,8 @@ export function Results({ plan, api, vans, drivers, rides, terminals, customers,
         {' · '}<a href="https://www.openstreetmap.org/fixthemap">Corregir el mapa</a>
       </p>}
       <GroupsTable rows={groups} available={availableGroups(drivers)} />
-      <div className={demo ? 'dispatch-results-grid' : 'stack'}>
+      <h3>Mapa e itinerario</h3>
+      <div className="dispatch-results-grid">
       <div className="stack">
       {!!vehicles.length && <div className="actions" aria-label="Vans en el mapa">
         <button className="button compact" aria-pressed={!vanFilter} onClick={() => { setVanFilter(''); setFocused(undefined) }}>Todas</button>
@@ -404,8 +405,8 @@ export function Results({ plan, api, vans, drivers, rides, terminals, customers,
       <Suspense fallback={<div className="empty">Cargando mapa…</div>}><Map demo={demo && !hostedDemo} basemap={routes?.basemap} pins={visiblePins}
         lines={vanFilter ? lines.filter(line => line.vehicle === vanFilter) : lines} focused={focused} /></Suspense>
       </div>
-      <div className="stack trip-list" aria-label="Itinerario">{demo && <h3>Itinerario</h3>}
-      {plan.trips.filter(t => !demo || !vanFilter || t.vehicle_id === vanFilter).map(t => <details key={t.vehicle_id + ':' + t.trip_number} open>
+      <div className="stack trip-list" aria-label="Itinerario">
+      {plan.trips.filter(t => !vanFilter || t.vehicle_id === vanFilter).map(t => <details key={t.vehicle_id + ':' + t.trip_number} open>
         <summary>{vans.find(v => v.id === t.vehicle_id)?.identifier || idLabel(t.vehicle_id)} · Viaje {t.trip_number} · {customers.find(c => c.id === t.customer_id)?.name || t.customer_id}</summary>
         <div className="trip-meta"><span>Conduce {drivers.find(d => d.id === t.driver_id)?.identifier || idLabel(t.driver_id)}</span>
           <span>{t.stops.length} recogidas</span><span>Salida {clock(t.dispatch_at)}</span><span>Llegada {clock(t.arrival_at)}</span><span>{Math.ceil(t.duration_seconds / 60)} min</span></div>

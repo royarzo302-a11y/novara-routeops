@@ -29,13 +29,12 @@ function setup(locked = false) {
 
 test('requires saving edited factors before calculating and persists the explicit base', async () => {
   const { json, calculate } = setup()
-  await screen.findByRole('button', { name: 'Guardar factores' })
-  const button = screen.getByRole('button', { name: 'Ponderar rutas' }) as HTMLButtonElement
+  const button = await screen.findByRole('button', { name: 'Calcular grupos' }) as HTMLButtonElement
   expect(button.disabled).toBe(false)
   fireEvent.change(screen.getByLabelText('Base de salida compartida'), { target: { value: 'base2' } })
   fireEvent.change(screen.getByLabelText('Máximo a bordo (min)'), { target: { value: '45' } })
   expect(button.disabled).toBe(true)
-  fireEvent.click(screen.getByRole('button', { name: 'Guardar factores' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
   await waitFor(() => expect(button.disabled).toBe(false))
   expect(json).toHaveBeenCalledWith('/v5/operator/preparation', 'PUT', expect.objectContaining({
     depot_id: 'base2', rules: expect.objectContaining({ max_onboard_minutes: 45 }),
@@ -46,19 +45,19 @@ test('requires saving edited factors before calculating and persists the explici
 
 test('shows fixed demo factors without edit or registration actions', async () => {
   setup(true)
-  await screen.findByText('Factores fijos')
+  await screen.findByText('Ajustes fijos')
   expect((screen.getByLabelText('Máximo a bordo (min)') as HTMLInputElement).closest('fieldset')!.disabled).toBe(true)
-  expect(screen.queryByRole('button', { name: 'Guardar factores' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Guardar cambios' })).toBeNull()
   expect(screen.queryByText('Registrar un terminal o una base')).toBeNull()
 })
 
 test('saves the chosen grouping mode with the other factors', async () => {
   const { json } = setup()
-  await screen.findByRole('button', { name: 'Guardar factores' })
-  const grouping = screen.getByLabelText('Armado de grupos') as HTMLSelectElement
-  expect(grouping.value).toBe('compact')
-  fireEvent.change(grouping, { target: { value: 'spread' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Guardar factores' }))
+  const compact = await screen.findByRole('radio', { name: /Menos viajes/ }) as HTMLInputElement
+  expect(compact.checked).toBe(true)
+  expect(screen.queryByRole('button', { name: 'Guardar cambios' })).toBeNull()
+  fireEvent.click(screen.getByRole('radio', { name: /Repartir en más viajes/ }))
+  fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
   await waitFor(() => expect(json).toHaveBeenCalledWith('/v5/operator/preparation', 'PUT', expect.objectContaining({
     rules: expect.objectContaining({ grouping: 'spread' }),
   })))

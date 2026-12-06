@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import type { Driver, Plan, Ride, Van } from './api'
 import { availableGroups, groupRows, GroupsTable } from './Groups'
@@ -21,6 +21,7 @@ describe('groupRows', () => {
     expect(rows[0].passengers.map(p => p.name)).toEqual(['Pasajero A', 'Pasajero C'])
     expect(rows[0].entry).toBe('05:00')
     expect(rows[1].capacity).toBe(10)
+    expect(rows[0].color).not.toBe(rows[1].color)
   })
 })
 
@@ -35,6 +36,8 @@ describe('GroupsTable', () => {
   it('shows used versus available groups', () => {
     render(<GroupsTable rows={groupRows(plan, rides, vans, () => 'El Sauce')} available={6} />)
     expect(screen.getByRole('heading', { name: 'Grupos · 2 usados de 6 disponibles' })).toBeTruthy()
-    expect(screen.getByText('Pasajero A (Renca), Pasajero C (Renca)')).toBeTruthy()
+    const first = screen.getByRole('article', { name: 'Grupo 1' })
+    expect(within(first).getAllByRole('listitem').map(item => item.textContent)).toEqual(['PAPasajero A (Renca)', 'PCPasajero C (Renca)'])
+    expect(within(first).getByText('Van 1 · viaje 1')).toBeTruthy()
   })
 })

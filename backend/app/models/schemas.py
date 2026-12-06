@@ -20,6 +20,10 @@ def explicit_clock_time(value):
 ClockTime = Annotated[time, BeforeValidator(explicit_clock_time)]
 
 
+# Manual routes regularly use up to three trips per van in one day.
+MAX_TRIPS_PER_DRIVER = 3
+
+
 class Schema(BaseModel):
     model_config = ConfigDict(extra="forbid", from_attributes=True, str_strip_whitespace=True)
 
@@ -98,7 +102,7 @@ class DriverCreate(Schema):
     vehicle_id: str
     available_from: ClockTime = time(0)
     available_until: ClockTime = time(8)
-    max_trips: int = Field(default=1, ge=1, le=2)
+    max_trips: int = Field(default=1, ge=1, le=MAX_TRIPS_PER_DRIVER)
     available: bool = True
 
     @model_validator(mode="after")

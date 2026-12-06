@@ -5,7 +5,7 @@ from pydantic import Field, StrictInt, model_validator
 
 from app.models.ingestion import CustomerCode
 from app.models.preparation import PlanningRules
-from app.models.schemas import Latitude, Longitude, Schema, Text
+from app.models.schemas import MAX_TRIPS_PER_DRIVER, Latitude, Longitude, Schema, Text
 
 
 class VerifiedPoint(Schema):
@@ -93,7 +93,7 @@ class JointStop(Schema):
 class JointTrip(Schema):
     vehicle_id: str
     driver_id: str
-    trip_number: Literal[1, 2]
+    trip_number: int = Field(ge=1, le=MAX_TRIPS_PER_DRIVER)
     customer_id: CustomerCode
     terminal_id: str
     dispatch_at: datetime

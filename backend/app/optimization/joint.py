@@ -16,7 +16,7 @@ from app.models.joint_planning import (
     JointTrip,
     UnassignedRequest,
 )
-from app.models.schemas import Driver, ValidationStatus, Vehicle
+from app.models.schemas import MAX_TRIPS_PER_DRIVER, Driver, ValidationStatus, Vehicle
 from app.optimization.travel import (
     Location,
     SubmittedMatrixProvider,
@@ -156,8 +156,7 @@ def add_sequence(model, slots, crew, origin, matrix, options, ends):
         ],
     ).only_enforce_if(first.used)
     model.add(first.start - first.empty_seconds >= available_from).only_enforce_if(first.used)
-    if len(slots) == 2:
-        second = slots[1]
+    for first, second in zip(slots, slots[1:], strict=False):
         model.add_implication(second.used, first.used)
         model.add_allowed_assignments(
             [first.terminal, second.first, second.empty_seconds],
@@ -268,7 +267,7 @@ def solve_joint(
     for crew in crews:
         allowed = [i for i, r in rides.items() if compatible(crew, r)]
         slots = []
-        for _ in range(min(2, crew.driver.max_trips)):
+        for _ in range(min(MAX_TRIPS_PER_DRIVER, crew.driver.max_trips)):
             slot, drive_costs = add_slot(model, crew, allowed, rides, ends, matrix, options)
             slots.append(slot)
             costs.extend([*drive_costs, slot.empty_seconds, slot.used])

@@ -323,3 +323,25 @@ def test_joint_preview_respects_existing_legacy_reservation(client):
     plan = client.post("/v3/plans/preview", json=body).json()
     assert plan["status"] == "infeasible" and plan["trips"] == []
     assert {u["reason"] for u in plan["unassigned"]} == {"no_compatible_vehicle"}
+
+
+def test_driver_can_do_three_trips_when_schedules_are_spread():
+    rides = [ride(f"t{i}", "ga" if i % 2 else "lb", f"0{4 + i}:00") for i in range(3)]
+    three = crew("1", capacity=1)
+    three.driver.max_trips = 3
+    plan = run(rides, [three, crew("2", available=False), crew("3", available=False)])
+    assert plan.status == "complete"
+    trips = sorted(plan.trips, key=lambda t: t.trip_number)
+    assert [t.trip_number for t in trips] == [1, 2, 3]
+    assert {t.vehicle_id for t in trips} == {"1"}
+    for previous, current in zip(trips, trips[1:], strict=False):
+        assert current.dispatch_at >= previous.arrival_at
+
+
+def test_driver_trip_limit_is_one_to_three():
+    from app.models.schemas import Driver
+
+    base = {"id": "d", "identifier": "D", "vehicle_id": "v"}
+    assert Driver.model_validate(base | {"max_trips": 3}).max_trips == 3
+    with pytest.raises(ValueError):
+        Driver.model_validate(base | {"max_trips": 4})

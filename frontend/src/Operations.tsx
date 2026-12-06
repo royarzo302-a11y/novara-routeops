@@ -148,13 +148,13 @@ export function FleetPanel({ vans, drivers, api, onChange }: { vans: Van[]; driv
       </select></Field>
       <Field label="Disponible desde" name="available_from" type="time" required defaultValue={driver?.available_from.slice(0, 5) ?? '00:00'} />
       <Field label="Disponible hasta" name="available_until" type="time" required defaultValue={driver?.available_until.slice(0, 5) ?? '08:00'} />
-      <Field label="Viajes habilitados"><select name="max_trips" defaultValue={driver?.max_trips ?? 2}><option value="1">1 viaje</option><option value="2">2 viajes</option></select></Field>
+      <Field label="Viajes habilitados"><select name="max_trips" defaultValue={driver?.max_trips ?? 2}><option value="1">1 viaje</option><option value="2">2 viajes</option><option value="3">3 viajes</option></select></Field>
       <label className="check"><input name="available" type="checkbox" defaultChecked={driver?.available ?? true} />Conductor disponible</label>
       <button className="button primary" disabled={busy}>{driver ? 'Actualizar conductor' : 'Registrar conductor'}</button>
     </form>
   }
   return <div className="stack">
-    <Panel title="Flota compartida" description="La planificación combina tres vans y permite hasta dos viajes por vehículo.">
+    <Panel title="Flota compartida" description="La planificación combina tres vans y permite hasta tres viajes por vehículo.">
       <FleetCards vans={vans} drivers={drivers} />
       {error && <Notice text={error} error />}{message && <Notice text={message} />}
     </Panel>

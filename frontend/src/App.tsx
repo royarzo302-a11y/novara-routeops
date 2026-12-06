@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { flushSync } from 'react-dom'
 import { Activity, ArrowRight, ArrowUpRight, CalendarDays, Check, ClipboardList, CloudUpload, Download, LayoutDashboard,
   LockKeyhole, LogOut, MapPin, Navigation, Route, ScanLine, Settings2, Truck, UsersRound } from 'lucide-react'
 import { apiClient, hostedDemo, type Batch, type Customer, type Driver, type Ingestion, type Plan, type Review, type Ride, type Session, type Terminal, type Van, labels } from './api'
@@ -100,6 +101,40 @@ export default function App() {
   </Shell>
 }
 
+/** Cross-fades between steps where the View Transitions API exists; otherwise updates at once. */
+function withTransition(update: () => void) {
+  const doc = document as Document & { startViewTransition?: (callback: () => void) => unknown }
+  const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  if (doc.startViewTransition && !reduced) doc.startViewTransition(() => flushSync(update))
+  else update()
+}
+
+/** Lets card highlights follow the pointer. */
+function useSpotlight() {
+  useEffect(() => {
+    const move = (event: PointerEvent) => {
+      const card = (event.target as Element | null)?.closest?.('.panel, .group-card') as HTMLElement | null
+      if (!card) return
+      const box = card.getBoundingClientRect()
+      card.style.setProperty('--mx', event.clientX - box.left + 'px')
+      card.style.setProperty('--my', event.clientY - box.top + 'px')
+    }
+    document.addEventListener('pointermove', move, { passive: true })
+    return () => document.removeEventListener('pointermove', move)
+  }, [])
+}
+
+function CalcOverlay() {
+  return <div className="calc-overlay" role="status" aria-live="polite"><div>
+    <svg viewBox="0 0 420 160" aria-hidden="true">
+      <defs><linearGradient id="calc-gradient" x1="0" x2="1"><stop offset="0" stopColor="#0075c9" /><stop offset=".6" stopColor="#4cc3ff" /><stop offset="1" stopColor="#8fd13f" /></linearGradient></defs>
+      <path className="route" d="M20 120C80 120 90 40 150 40s70 80 130 80 70-80 120-80" />
+      {[[20, 120], [150, 40], [280, 120], [400, 40]].map(([x, y]) => <circle key={x} cx={x} cy={y} r="8" style={{ transformOrigin: x + 'px ' + y + 'px' }} />)}
+    </svg>
+    <strong>Calculando grupos…</strong><p>Buscando la mejor combinación de vans, viajes y horarios.</p>
+  </div></div>
+}
+
 function journeyTitle(page: Page, planned: boolean) {
   if (page === 'import') return <>Sube el Excel <span className="accent">del día</span></>
   if (page === 'prepare') return <>Revisa y <span className="accent">ajusta</span></>
@@ -132,6 +167,7 @@ function Metric({ icon: Icon, label, value }: { icon: typeof UsersRound; label: 
 
 function Shell({ page, go, onLogout, children, demo, done = -1 }: { page: Page; go?: (p: Page) => void; onLogout?: () => void; children: React.ReactNode; demo?: boolean; done?: number }) {
   const more = useRef<HTMLDetailsElement>(null)
+  useSpotlight()
   useEffect(() => {
     const close = (event: Event) => {
       const menu = more.current
@@ -170,7 +206,7 @@ function Workspace({ connection, onLogout }: { connection: Connection; onLogout:
   const [page, updatePage] = useState<Page>(() => hostedDemo ? fromUrl() : 'import')
   const setPage = useCallback((next: Page) => {
     if (hostedDemo && window.location.pathname !== pageUrls[next]) window.history.pushState(null, '', pageUrls[next])
-    updatePage(next)
+    withTransition(() => updatePage(next))
   }, [])
   useEffect(() => {
     if (!hostedDemo) return
@@ -393,7 +429,8 @@ function Workspace({ connection, onLogout }: { connection: Connection; onLogout:
       }
     }} onLocations={loadLocations} session={connection.session} /></>
   return <Shell page={page} go={setPage} onLogout={onLogout} demo={demo} done={doneStep}>
-    {steps.includes(page) ? <header className="journey-header"><BrandWave />
+    {runningQuick && <CalcOverlay />}
+    {steps.includes(page) ? <header className="journey-header" data-step={'0' + (steps.indexOf(page) + 1)}><BrandWave />
       <div><span className="eyebrow">Paso {steps.indexOf(page) + 1} de 3</span>
         <h1 id="journey-heading" tabIndex={-1}>{journeyTitle(page, !!plan)}</h1><p>{journeyHint(page, !!plan, demo)}</p></div>
       {page === 'plan' && demo && <div className="actions">

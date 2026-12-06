@@ -51,7 +51,7 @@ function SantiagoBasemap({ reportError }: { reportError: (failed: boolean) => vo
   const map = useMap()
   useEffect(() => {
     const layer = new CheckedTileLayer(import.meta.env.VITE_NOVARA_DEMO_TILE_URL ||
-      'https://tiles.stadiamaps.com/tiles/osm_bright/{z}/{x}/{y}.png', {
+      'https://tiles.stadiamaps.com/tiles/alidade_smooth_dark/{z}/{x}/{y}.png', {
       maxZoom: 20,
       attribution: '© <a href="https://stadiamaps.com/attribution/">Stadia Maps</a> © <a href="https://openmaptiles.org/">OpenMapTiles</a> © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
     })

@@ -354,6 +354,26 @@ export function useRoadLines(api: Api, lines: MapLine[], enabled: boolean): MapL
     : lines.map(line => roads.byKey[line.key] ? { ...line, points: roads.byKey[line.key], road: true } : line), [lines, roads])
 }
 
+const COUNT_MS = 900
+
+/** Counts up to a KPI value once, easing out; shows the final value at once for reduced motion. */
+function CountUp({ value }: { value: number }) {
+  const [shown, setShown] = useState(0)
+  useEffect(() => {
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || value <= 0) { setShown(value); return }
+    let frame = 0
+    const start = performance.now()
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - start) / COUNT_MS)
+      setShown(Math.round(value * (1 - Math.pow(1 - t, 3))))
+      if (t < 1) frame = requestAnimationFrame(tick)
+    }
+    frame = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(frame)
+  }, [value])
+  return <strong>{shown}</strong>
+}
+
 export function Results({ plan, api, vans, drivers, rides, terminals, customers, reviews, demo, routes, onAdjust }: {
   plan: Plan; api: Api; vans: Van[]; drivers: Driver[]; rides: Ride[]; terminals: Terminal[]; customers: Customer[]; reviews: Record<string, Review>
   demo?: boolean; routes?: { geometry: boolean; basemap: boolean }; onAdjust?: () => void
@@ -382,10 +402,10 @@ export function Results({ plan, api, vans, drivers, rides, terminals, customers,
         <button className="button primary" disabled={!plan.trips.length || busy} onClick={() => void download()}>{busy ? <Busy>Preparando Excel…</Busy> : <><Download size={16} />Descargar Excel</>}</button></div>}>
       {error && <Notice text={error} error />}
       <div className="plan-totals">
-        <span><strong>{plan.trips.length}</strong> grupos</span>
-        <span><strong>{assigned.size}</strong> pasajeros</span>
-        <span><strong>{new Set(plan.trips.map(trip => trip.vehicle_id)).size}</strong> vans en ruta</span>
-        <span><strong>{communes.size}</strong> comunas</span>
+        <span><CountUp value={plan.trips.length} /> grupos</span>
+        <span><CountUp value={assigned.size} /> pasajeros</span>
+        <span><CountUp value={new Set(plan.trips.map(trip => trip.vehicle_id)).size} /> vans en ruta</span>
+        <span><CountUp value={communes.size} /> comunas</span>
         {demo && plan.unassigned.length > 0 && <a href="#sin-asignar"><strong>{plan.unassigned.length}</strong> sin asignar ↓</a>}
       </div>
       {demo && plan.matrix_source?.startsWith('OSRM') && <p className="map-caption">

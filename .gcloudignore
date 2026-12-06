@@ -1,0 +1,27 @@
+# Files never uploaded to Cloud Build. Real rosters, secrets and local databases stay
+# on this machine; .dockerignore then trims the build context further.
+.git/
+.gitignore
+.venv/
+**/node_modules/
+frontend/dist/
+**/__pycache__/
+.pytest_cache/
+.ruff_cache/
+docs/
+data/
+**/*.xlsx
+**/*.xls
+**/*.csv
+**/*.db
+**/*.db-*
+**/*.sqlite*
+**/.env
+**/.env.*
+**/*.key
+**/*.pem
+**/credentials*
+secrets/
+.aws/
+.claude/
+*.log

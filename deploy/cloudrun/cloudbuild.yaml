@@ -1,0 +1,11 @@
+# Builds the password-protected pilot image (Dockerfile.pilot) and pushes it to
+# Artifact Registry. Run from the repo root:
+#   gcloud builds submit --config deploy/cloudrun/cloudbuild.yaml --substitutions _IMAGE=<image>
+# .gcloudignore keeps real rosters and secrets on the operator's machine.
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args: ["build", "-f", "Dockerfile.pilot", "-t", "${_IMAGE}", "."]
+images:
+  - "${_IMAGE}"
+options:
+  logging: CLOUD_LOGGING_ONLY

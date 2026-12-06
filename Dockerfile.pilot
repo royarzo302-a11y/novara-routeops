@@ -1,5 +1,5 @@
-# Password-protected pilot on Render: full app, real rosters. Render builds the last
-# stage and cannot pick a target, so the pilot has its own Dockerfile.
+# Password-protected pilot (Cloud Run): full app, real rosters, behind one access key.
+# Kept apart from Dockerfile so hosts that build a Dockerfile by name get the demo.
 FROM node:22-bookworm-slim AS frontend-build
 WORKDIR /build
 COPY frontend/package.json frontend/package-lock.json ./
@@ -16,7 +16,7 @@ RUN pip install --no-cache-dir uv==0.12.5
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project --no-cache
 
-FROM python:3.12-slim-bookworm AS render-pilot
+FROM python:3.12-slim-bookworm AS pilot
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PYTHONPATH="/app/backend:/app" \
     PATH="/opt/venv/bin:$PATH" OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \

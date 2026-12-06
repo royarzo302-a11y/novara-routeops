@@ -82,24 +82,6 @@ En una sesión nueva, descarga `demo-gran-america.xlsx` y `demo-lo-blanco.xlsx`.
 - Docker Desktop falló antes de construir la imagen porque su archivo interno `meta.db` estaba en modo de solo lectura. El Mac informaba 3,0 GiB libres y 99 % de uso. No hay resultado de build Docker, arranque ni métricas en Linux. No se borraron datos de Docker.
 - La rama local se llama `main` y todavía no tiene commits ni remoto. `data/real/` y los archivos de entorno están ignorados. La comprobación por patrones no encontró firmas de credenciales en los archivos candidatos. No se publicó el repositorio ni se desplegó en Render.
 
-## Piloto con nóminas reales (`novara-routeops-piloto`)
+## Piloto con nóminas reales
 
-El segundo servicio del Blueprint usa `Dockerfile.pilot` (`app.pilot`). Es la app completa detrás de una sola clave de acceso. El operador sube el Excel del día y la app ubica cada recogida, calcula los grupos y descarga la planilla.
-
-- **Clave:** `NOVARA_GEO_TOKEN`, generada por Render (`generateValue`). Compártela por un canal privado. Toda ruta `/api/*` excepto `/api/health` exige `Authorization: Bearer <clave>`.
-- **Proveedor externo:** `NOVARA_ORS_API_KEY` (HeiGIT), que se ingresa en el panel de Render, nunca en Git. A HeiGIT solo viajan la dirección, la comuna y las coordenadas, nunca nombres ni teléfonos.
-- **Ubicación automática:** primero se busca la dirección exacta. Si no aparece en la comuna correcta, se usa el centro de la comuna. Cada aprobación queda marcada con uno de los dos motivos.
-- **Al iniciar:** si la base está vacía, se crean los terminales Los Sauces y Lo Blanco, la base Los Sauces, tres vans con hasta tres viajes y 20 s de búsqueda.
-- **Plan de Render:** `standard` (1 CPU). Con 0,1 CPU (Free) el servicio no termina de procesar. Con 0,5 CPU (Starter) quedó un pasajero sin asignar en la medición.
-- **Datos:** SQLite vive en el disco del contenedor y se borra con cada deploy o reinicio. Para conservarlos, agrega un disco persistente montado en `/app/storage`.
-- **Mapa:** las teselas de Stadia Maps funcionan sin clave en `localhost`. En Render, registra el dominio `*.onrender.com` del servicio en el panel gratuito de Stadia (Manage Properties → Authentication Configuration).
-
-Prueba local:
-
-```sh
-docker build -f Dockerfile.pilot -t novara-routeops:pilot .
-umask 077; openssl rand -base64 32 > .pilot-key   # fuera de Git
-docker run --rm --cpus=1 -p 127.0.0.1:10010:10000 \
-  -e NOVARA_GEO_TOKEN="$(cat .pilot-key)" -e NOVARA_ORS_API_KEY \
-  -e NOVARA_GEO_EXTERNAL_AUTHORIZED=1 -e NOVARA_SOLVER_WORKERS=4 novara-routeops:pilot
-```
+El piloto con datos reales se despliega en Google Cloud Run: ver [deployment-cloudrun.md](deployment-cloudrun.md).
